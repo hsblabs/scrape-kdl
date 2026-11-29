@@ -451,7 +451,11 @@ class Parser {
         case "newline":
         case "semicolon":
         case "rbrace": {
-          const end = arguments_.at(-1)?.span ?? properties.at(-1)?.span ?? start;
+          let end = start;
+          const argumentTail = arguments_.at(-1)?.span;
+          const propertyTail = properties.at(-1)?.span;
+          if (propertyTail !== undefined && propertyTail.end.offset > end.end.offset) end = propertyTail;
+          if (argumentTail !== undefined && argumentTail.end.offset > end.end.offset) end = argumentTail;
           if (kind === "newline" || kind === "semicolon") this.#advance();
           return { name, arguments: arguments_, properties, children, span: mergeSpan(start, end) };
         }

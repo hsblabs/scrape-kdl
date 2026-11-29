@@ -47,6 +47,20 @@ test("signed 64-bit integers retain an exact internal value beyond Number safe r
   assert.deepEqual(document.nodes[0].arguments.map((value) => value.integerValue), [9223372036854775807n, -9223372036854775808n]);
 });
 
+test("a node span ends at a property that follows an argument", () => {
+  const trailingProperty = parse("span.kdl", "node \"arg\" key=\"value\"\n");
+  assert.deepEqual(trailingProperty.diagnostics, []);
+  assert.deepEqual(trailingProperty.document.nodes[0].span, {
+    file: "span.kdl",
+    start: { offset: 0, line: 1, column: 1 },
+    end: { offset: 22, line: 1, column: 23 },
+  });
+
+  const trailingArgument = parse("span.kdl", "node key=\"value\" \"arg\"\n");
+  assert.deepEqual(trailingArgument.diagnostics, []);
+  assert.deepEqual(trailingArgument.document.nodes[0].span.end, { offset: 22, line: 1, column: 23 });
+});
+
 test("quoted Unicode escapes and UTF-8 byte spans are deterministic", () => {
   const { document, diagnostics } = parse("unicode.kdl", "node \"é\\u{1f40e}\"\n");
   assert.deepEqual(diagnostics, []);

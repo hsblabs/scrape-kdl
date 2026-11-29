@@ -30,7 +30,7 @@
         "span": {
           "file": "main.kdl",
           "start": { "offset": 0, "line": 1, "column": 1 },
-          "end": { "offset": 43, "line": 1, "column": 44 }
+          "end": { "offset": 55, "line": 1, "column": 56 }
         },
         "path": "imports"
       }
@@ -52,7 +52,7 @@
         "span": {
           "file": "main.kdl",
           "start": { "offset": 29, "line": 2, "column": 1 },
-          "end": { "offset": 47, "line": 2, "column": 19 }
+          "end": { "offset": 57, "line": 2, "column": 29 }
         },
         "path": "imports"
       }
@@ -120,7 +120,7 @@
         "span": {
           "file": "main.kdl",
           "start": { "offset": 213, "line": 2, "column": 1 },
-          "end": { "offset": 234, "line": 2, "column": 22 }
+          "end": { "offset": 246, "line": 2, "column": 34 }
         }
       }
     ]

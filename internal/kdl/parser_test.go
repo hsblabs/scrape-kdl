@@ -85,6 +85,29 @@ kept /- (ignored) "drop" "keep"
 	}
 }
 
+func TestNodeSpanEndsAtPropertyAfterArgument(t *testing.T) {
+	doc, diags := Parse("test.kdl", []byte("node \"arg\" key=\"value\"\n"))
+	if diags.HasErrors() {
+		t.Fatalf("unexpected diagnostics: %#v", diags)
+	}
+	if len(doc.Nodes) != 1 {
+		t.Fatalf("document = %#v", doc)
+	}
+	end := doc.Nodes[0].Span.End
+	if end.Offset != 22 || end.Line != 1 || end.Column != 23 {
+		t.Fatalf("span end = %#v, want offset 22 line 1 column 23", end)
+	}
+
+	doc, diags = Parse("test.kdl", []byte("node key=\"value\" \"arg\"\n"))
+	if diags.HasErrors() {
+		t.Fatalf("unexpected diagnostics: %#v", diags)
+	}
+	end = doc.Nodes[0].Span.End
+	if end.Offset != 22 || end.Line != 1 || end.Column != 23 {
+		t.Fatalf("property-then-argument span end = %#v, want offset 22 line 1 column 23", end)
+	}
+}
+
 func TestParseKDLIntegerBases(t *testing.T) {
 	doc, diags := Parse("test.kdl", []byte("numbers 0x10 0o10 0b10 -0x2\n"))
 	if diags.HasErrors() {
