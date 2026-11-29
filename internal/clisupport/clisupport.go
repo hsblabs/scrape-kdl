@@ -7,13 +7,26 @@ package clisupport
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
+)
+
+// Shared CLI exit status classes.
+const (
+	ExitSuccess    = 0
+	ExitProcessing = 1
+	ExitUsage      = 2
+	ExitSIGINT     = 130
+	ExitSIGTERM    = 143
 )
 
 // RepeatedFlag collects repeatable name=value flag occurrences.
@@ -24,6 +37,16 @@ func (values *RepeatedFlag) Set(value string) error { *values = append(*values, 
 
 // PlaintextSecretFlagMessage explains why --header and --cookie are rejected.
 const PlaintextSecretFlagMessage = "--header and --cookie were removed; put secrets in --session-file FILE or use --session-file -"
+
+// HasHelpFlag reports whether args contain -h or --help.
+func HasHelpFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "-h" || arg == "--help" {
+			return true
+		}
+	}
+	return false
+}
 
 // HasJSONFlag reports whether machine-readable output was requested. Callers
 // use it before parsing so usage failures can still honor the output contract.
@@ -195,4 +218,66 @@ func MarshalExtractionResult(result any, machineReadable bool) ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
+}
+
+// Error is the stable machine-readable CLI error payload.
+type Error struct {
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message"`
+	Path    string `json:"path,omitempty"`
+}
+
+// FailureEnvelope is the stable --json failure document.
+type FailureEnvelope struct {
+	OK    bool  `json:"ok"`
+	Error Error `json:"error"`
+}
+
+// WriteJSON writes one indented, newline-terminated JSON document to writer.
+func WriteJSON(writer io.Writer, value any) error {
+	encoder := json.NewEncoder(writer)
+	encoder.SetIndent("", "  ")
+	return encoder.Encode(value)
+}
+
+// WriteFailureJSON writes one --json failure envelope to writer.
+func WriteFailureJSON(writer io.Writer, failure Error) error {
+	return WriteJSON(writer, FailureEnvelope{OK: false, Error: failure})
+}
+
+// RunWithSignals runs fn with a context canceled on SIGINT or SIGTERM and
+// returns the signal-specific exit status when interrupted.
+func RunWithSignals(fn func(context.Context) int) int {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+	return RunWithSignalChannel(signals, fn)
+}
+
+// RunWithSignalChannel runs fn with a context canceled when a signal arrives
+// on signals and returns ExitSIGINT or ExitSIGTERM when interrupted.
+func RunWithSignalChannel(signals <-chan os.Signal, fn func(context.Context) int) int {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	observed := make(chan os.Signal, 1)
+	done := make(chan struct{})
+	go func() {
+		select {
+		case received := <-signals:
+			observed <- received
+			cancel()
+		case <-done:
+		}
+	}()
+	code := fn(ctx)
+	close(done)
+	select {
+	case received := <-observed:
+		if received == syscall.SIGTERM {
+			return ExitSIGTERM
+		}
+		return ExitSIGINT
+	default:
+		return code
+	}
 }

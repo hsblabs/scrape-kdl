@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/go-rod/rod"
@@ -20,11 +18,11 @@ import (
 )
 
 const (
-	exitSuccess    = 0
-	exitProcessing = 1
-	exitUsage      = 2
-	exitSIGINT     = 130
-	exitSIGTERM    = 143
+	exitSuccess    = clisupport.ExitSuccess
+	exitProcessing = clisupport.ExitProcessing
+	exitUsage      = clisupport.ExitUsage
+	exitSIGINT     = clisupport.ExitSIGINT
+	exitSIGTERM    = clisupport.ExitSIGTERM
 )
 
 var (
@@ -64,36 +62,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func runWithSignals(args []string, streams commandIO) int {
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-	return runWithSignalChannel(args, streams, signals)
+	return clisupport.RunWithSignals(func(ctx context.Context) int {
+		return runContext(ctx, args, streams)
+	})
 }
 
 func runWithSignalChannel(args []string, streams commandIO, signals <-chan os.Signal) int {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	observed := make(chan os.Signal, 1)
-	done := make(chan struct{})
-	go func() {
-		select {
-		case received := <-signals:
-			observed <- received
-			cancel()
-		case <-done:
-		}
-	}()
-	code := runContext(ctx, args, streams)
-	close(done)
-	select {
-	case received := <-observed:
-		if received == syscall.SIGTERM {
-			return exitSIGTERM
-		}
-		return exitSIGINT
-	default:
-		return code
-	}
+	return clisupport.RunWithSignalChannel(signals, func(ctx context.Context) int {
+		return runContext(ctx, args, streams)
+	})
 }
 
 func runContext(ctx context.Context, args []string, streams commandIO) int {
@@ -252,11 +229,7 @@ func executeInvocation(ctx context.Context, command invocation, stdin io.Reader)
 	return result, diagnostics, err
 }
 
-type cliError struct {
-	Code    string `json:"code,omitempty"`
-	Message string `json:"message"`
-	Path    string `json:"path,omitempty"`
-}
+type cliError = clisupport.Error
 
 func processingFailure(streams commandIO, jsonOutput bool, err error) int {
 	fmt.Fprintln(streams.stderr, err)
@@ -266,7 +239,7 @@ func processingFailure(streams commandIO, jsonOutput bool, err error) int {
 		if errors.As(err, &execution) {
 			failure = cliError{Code: execution.Code, Message: execution.Message, Path: execution.Path}
 		}
-		if writeErr := writeFailureJSON(streams.stdout, failure); writeErr != nil {
+		if writeErr := clisupport.WriteFailureJSON(streams.stdout, failure); writeErr != nil {
 			fmt.Fprintln(streams.stderr, writeErr)
 		}
 	}
@@ -277,7 +250,7 @@ func usageFailure(streams commandIO, jsonOutput bool, err error) int {
 	fmt.Fprintln(streams.stderr, err)
 	fmt.Fprintln(streams.stderr, "\nRun 'scrape-kdl-rod --help' for usage.")
 	if jsonOutput {
-		if writeErr := writeFailureJSON(streams.stdout, cliError{Message: err.Error()}); writeErr != nil {
+		if writeErr := clisupport.WriteFailureJSON(streams.stdout, cliError{Message: err.Error()}); writeErr != nil {
 			fmt.Fprintln(streams.stderr, writeErr)
 			return exitProcessing
 		}
@@ -285,32 +258,16 @@ func usageFailure(streams commandIO, jsonOutput bool, err error) int {
 	return exitUsage
 }
 
-func writeFailureJSON(writer io.Writer, failure cliError) error {
-	data, err := json.MarshalIndent(struct {
-		OK    bool     `json:"ok"`
-		Error cliError `json:"error"`
-	}{OK: false, Error: failure}, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = writer.Write(append(data, '\n'))
-	return err
-}
-
 func renderVersion(streams commandIO, jsonOutput bool) int {
 	if !jsonOutput {
 		fmt.Fprintf(streams.stdout, "scrape-kdl-rod %s (commit=%s, built=%s)\n", version, commit, date)
 		return exitSuccess
 	}
-	data, err := json.MarshalIndent(struct {
+	if err := clisupport.WriteJSON(streams.stdout, struct {
 		Version string `json:"version"`
 		Commit  string `json:"commit"`
 		Built   string `json:"built"`
-	}{Version: version, Commit: commit, Built: date}, "", "  ")
-	if err != nil {
-		return processingFailure(streams, true, err)
-	}
-	if _, err := streams.stdout.Write(append(data, '\n')); err != nil {
+	}{Version: version, Commit: commit, Built: date}); err != nil {
 		fmt.Fprintln(streams.stderr, err)
 		return exitProcessing
 	}
@@ -318,12 +275,7 @@ func renderVersion(streams commandIO, jsonOutput bool) int {
 }
 
 func hasHelpFlag(args []string) bool {
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
-			return true
-		}
-	}
-	return false
+	return clisupport.HasHelpFlag(args)
 }
 
 // inputDeclarations reads input declarations from the stable Validated IR

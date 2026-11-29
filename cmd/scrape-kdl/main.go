@@ -9,9 +9,7 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/hsblabs/scrape-kdl/internal/clisupport"
@@ -22,11 +20,11 @@ import (
 )
 
 const (
-	exitSuccess    = 0
-	exitProcessing = 1
-	exitUsage      = 2
-	exitSIGINT     = 130
-	exitSIGTERM    = 143
+	exitSuccess    = clisupport.ExitSuccess
+	exitProcessing = clisupport.ExitProcessing
+	exitUsage      = clisupport.ExitUsage
+	exitSIGINT     = clisupport.ExitSIGINT
+	exitSIGTERM    = clisupport.ExitSIGTERM
 )
 
 var (
@@ -74,32 +72,9 @@ func run(args []string) int {
 }
 
 func runWithSignals(args []string, streams commandIO) int {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	signals := make(chan os.Signal, 1)
-	observed := make(chan os.Signal, 1)
-	done := make(chan struct{})
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	defer signal.Stop(signals)
-	go func() {
-		select {
-		case received := <-signals:
-			observed <- received
-			cancel()
-		case <-done:
-		}
-	}()
-	code := runContext(ctx, args, streams)
-	close(done)
-	select {
-	case received := <-observed:
-		if received == syscall.SIGTERM {
-			return exitSIGTERM
-		}
-		return exitSIGINT
-	default:
-		return code
-	}
+	return clisupport.RunWithSignals(func(ctx context.Context) int {
+		return runContext(ctx, args, streams)
+	})
 }
 
 func runContext(ctx context.Context, args []string, streams commandIO) (code int) {
@@ -462,16 +437,8 @@ func (cli command) writePrimary(data []byte, outPath, label string) int {
 	return exitSuccess
 }
 
-type cliError struct {
-	Code    string `json:"code,omitempty"`
-	Message string `json:"message"`
-	Path    string `json:"path,omitempty"`
-}
-
-type jsonFailure struct {
-	OK    bool     `json:"ok"`
-	Error cliError `json:"error"`
-}
+type cliError = clisupport.Error
+type jsonFailure = clisupport.FailureEnvelope
 
 func (cli command) fail(jsonOutput bool, err error) int {
 	fmt.Fprintln(cli.io.stderr, err)
@@ -481,7 +448,7 @@ func (cli command) fail(jsonOutput bool, err error) int {
 		if errors.As(err, &execution) {
 			failure = cliError{Code: execution.Code, Message: execution.Message, Path: execution.Path}
 		}
-		if writeErr := cli.writeJSON(jsonFailure{OK: false, Error: failure}); writeErr != nil {
+		if writeErr := clisupport.WriteFailureJSON(cli.io.stdout, failure); writeErr != nil {
 			return exitProcessing
 		}
 	}
@@ -490,7 +457,7 @@ func (cli command) fail(jsonOutput bool, err error) int {
 
 func (cli command) usageFailure(jsonOutput bool, commandName string, err error) int {
 	if jsonOutput {
-		if writeErr := cli.writeJSON(jsonFailure{OK: false, Error: cliError{Message: err.Error()}}); writeErr != nil {
+		if writeErr := clisupport.WriteFailureJSON(cli.io.stdout, cliError{Message: err.Error()}); writeErr != nil {
 			return exitProcessing
 		}
 	}
@@ -498,9 +465,7 @@ func (cli command) usageFailure(jsonOutput bool, commandName string, err error) 
 }
 
 func (cli command) writeJSON(value any) error {
-	encoder := json.NewEncoder(cli.io.stdout)
-	encoder.SetIndent("", "  ")
-	return encoder.Encode(value)
+	return clisupport.WriteJSON(cli.io.stdout, value)
 }
 
 func (cli command) usageError(commandName, message string) int {
@@ -569,12 +534,7 @@ func parseCompileArgs(args []string) (path, outPath string, jsonOutput bool, ok 
 type repeatedFlag = clisupport.RepeatedFlag
 
 func hasHelpFlag(args []string) bool {
-	for _, arg := range args {
-		if arg == "-h" || arg == "--help" {
-			return true
-		}
-	}
-	return false
+	return clisupport.HasHelpFlag(args)
 }
 
 func hasJSONFlag(args []string) bool {
