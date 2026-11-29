@@ -23,6 +23,7 @@ var observationState = struct {
 	blockNavigation   bool
 	navigationStarted chan struct{}
 	startedOnce       sync.Once
+	connectErr        error
 }{navigationStarted: make(chan struct{})}
 
 func ResetObservations() {
@@ -32,6 +33,13 @@ func ResetObservations() {
 	observationState.blockNavigation = false
 	observationState.navigationStarted = make(chan struct{})
 	observationState.startedOnce = sync.Once{}
+	observationState.connectErr = nil
+}
+
+func SetConnectError(err error) {
+	observationState.Lock()
+	observationState.connectErr = err
+	observationState.Unlock()
 }
 
 func CurrentObservations() Observations {
@@ -148,5 +156,10 @@ func New() *Browser                            { return &Browser{} }
 func (b *Browser) ControlURL(string) *Browser  { return b }
 func (b *Browser) MustConnect() *Browser       { return b }
 func (b *Browser) MustClose()                  {}
-func (b *Browser) Connect() error              { return nil }
-func (b *Browser) Close() error                { return nil }
+func (b *Browser) Connect() error {
+	observationState.Lock()
+	err := observationState.connectErr
+	observationState.Unlock()
+	return err
+}
+func (b *Browser) Close() error { return nil }
