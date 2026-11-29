@@ -19,6 +19,10 @@ export interface OutputOperations<Scope> {
   validateField(value: JsonValue, field: FieldIR, path: string): void;
 }
 
+function isExecutionCanceled(error: unknown): boolean {
+  return error instanceof ExecutionError && error.code === "E_EXECUTION_CANCELED";
+}
+
 export async function executeOutputObject<Scope>(
   operations: OutputOperations<Scope>,
   scope: Scope,
@@ -47,6 +51,7 @@ async function executeField<Scope>(
     value = await operations.readField(scope, field, path);
   } catch (error) {
     if (error instanceof MissingValue) return handleMissingOutput(field, path, error.message);
+    if (isExecutionCanceled(error)) throw error;
     return recoverOutputField(operations.state, field, path, error);
   }
   try {
@@ -54,6 +59,7 @@ async function executeField<Scope>(
     operations.validateField(value, field, path);
     return value;
   } catch (error) {
+    if (isExecutionCanceled(error)) throw error;
     return recoverOutputField(operations.state, field, path, error);
   }
 }
@@ -72,11 +78,7 @@ async function executeCollection<Scope>(
     try {
       output.push(await executeOutputObject(operations, rows[index]!, collection.row, rowPath));
     } catch (error) {
-      if (
-        (error instanceof ExecutionError && error.code === "E_EXECUTION_CANCELED") ||
-        collection.onRowError !== "skip"
-      )
-        throw error;
+      if (isExecutionCanceled(error) || collection.onRowError !== "skip") throw error;
       operations.state.partial = true;
       operations.state.warnings.push({ code: "W_ROW_SKIPPED", message: executionMessage(error), path, row: index });
     }
