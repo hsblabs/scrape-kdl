@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 
 	"github.com/hsblabs/scrape-kdl/internal/dom"
@@ -193,11 +192,3 @@ func validateSelector(selector string) error {
 
 func absClean(path string) string  { p, _ := filepath.Abs(path); return filepath.Clean(p) }
 func sha256Hex(data []byte) string { sum := sha256.Sum256(data); return hex.EncodeToString(sum[:]) }
-func sortedSet(m map[string]struct{}) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}

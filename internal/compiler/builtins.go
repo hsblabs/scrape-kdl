@@ -3,8 +3,6 @@ package compiler
 import (
 	"fmt"
 	"net/url"
-	"regexp"
-	"strings"
 
 	"github.com/hsblabs/scrape-kdl/internal/builtincontract"
 	"github.com/hsblabs/scrape-kdl/internal/diagnostic"
@@ -138,33 +136,18 @@ func builtinValueExpectation(expectation builtincontract.Expectation) valueExpec
 
 func (c *Compiler) validateBuiltinArguments(name string, input typesys.Type, node *kdl.Node, path string) {
 	if flags, ok := stringProperty(node, "flags"); ok {
-		seen := map[rune]bool{}
-		for _, flag := range flags {
-			if flag != 'i' && flag != 'm' && flag != 's' {
-				c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, fmt.Sprintf("unsupported regex flag %q", flag), node.Span, path)
-			}
-			if seen[flag] {
-				c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, fmt.Sprintf("duplicate regex flag %q", flag), node.Span, path)
-			}
-			seen[flag] = true
+		for _, message := range builtincontract.ValidateRegexFlags(flags) {
+			c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, message, node.Span, path)
 		}
 	}
 	if pattern, ok := stringProperty(node, "pattern"); ok {
-		if strings.Contains(pattern, "(?P<") || strings.Contains(pattern, "(?<") {
-			c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, "named capture groups are outside the portable RE2 profile", node.Span, path)
-		} else {
-			flags, _ := stringProperty(node, "flags")
-			prefix := ""
-			if flags != "" {
-				prefix = "(?" + flags + ")"
-			}
-			re, err := regexp.Compile(prefix + pattern)
-			if err != nil {
-				c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, err.Error(), node.Span, path)
-			} else if name == "regex-capture" {
-				if group, ok := intProperty(node, "group"); ok && group > re.NumSubexp() {
-					c.diags.Add("E_TRANSFORM_ARGUMENT", diagnostic.SeverityError, fmt.Sprintf("capture group %d exceeds pattern capture count %d", group, re.NumSubexp()), node.Span, path)
-				}
+		flags, _ := stringProperty(node, "flags")
+		re, err := builtincontract.CompilePortableRegexPattern(pattern, flags)
+		if err != nil {
+			c.diags.Add("E_REGEX_INVALID", diagnostic.SeverityError, err.Error(), node.Span, path)
+		} else if name == "regex-capture" {
+			if group, ok := intProperty(node, "group"); ok && group > re.NumSubexp() {
+				c.diags.Add("E_TRANSFORM_ARGUMENT", diagnostic.SeverityError, fmt.Sprintf("capture group %d exceeds pattern capture count %d", group, re.NumSubexp()), node.Span, path)
 			}
 		}
 	}

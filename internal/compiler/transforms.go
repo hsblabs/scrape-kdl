@@ -170,7 +170,6 @@ func (c *Compiler) compileTransform(decl *transformDecl, origin string) ir.Trans
 		if !ok || symbol == "" {
 			c.diags.Add("E_EXTERNAL_TRANSFORM_MISSING", diagnostic.SeverityError, "external transform requires non-empty symbol", body.Span, "transforms."+decl.name+".external")
 		}
-		c.capabilities["transform.external:"+symbol] = struct{}{}
 		t := ir.ExternalTransform{Kind: "external", TransformBase: base, Symbol: symbol}
 		decl.compiled = t
 		return t

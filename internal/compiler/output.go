@@ -135,17 +135,14 @@ func (c *Compiler) compileField(owner *loadedDocument, n *kdl.Node, path string,
 		switch kind {
 		case "text":
 			field.ValueSource = ir.TextValueSource{Kind: "text", RawType: rawType, Span: v.Span}
-			c.addReadCapability(owner, "text")
 		case "html":
 			field.ValueSource = ir.HTMLValueSource{Kind: "html", RawType: rawType, Span: v.Span}
-			c.addReadCapability(owner, "html")
 		case "attr":
 			attr, ok := stringProperty(v, "name")
 			if !ok || attr == "" {
 				c.diags.Add("E_ATTRIBUTE_NAME_REQUIRED", diagnostic.SeverityError, "attr value requires non-empty name", v.Span, path+".valueSource")
 			}
 			field.ValueSource = ir.AttributeValueSource{Kind: "attribute", Name: attr, RawType: rawType, Span: v.Span}
-			c.addReadCapability(owner, "attr")
 		default:
 			c.diags.Add("E_TYPE_MISMATCH", diagnostic.SeverityError, "value kind must be text, html, or attr", v.Span, path+".valueSource")
 			field.ValueSource = ir.TextValueSource{Kind: "text", RawType: rawType, Span: v.Span}
@@ -176,10 +173,6 @@ func (c *Compiler) compileField(owner *loadedDocument, n *kdl.Node, path string,
 		}
 		field.ValueSource = ir.JavaScriptValueSource{Kind: "javascript", Scope: scope, Source: src, Returns: returns, TimeoutMS: durationIntPtr(c, e, "timeout-ms", path+".valueSource"), Span: e.Span}
 		rawType = returns
-		c.capabilities["browser.evaluate-js"] = struct{}{}
-		if field.Selection != nil && ownerSourceMode(owner) == "browser" {
-			c.capabilities["browser.query"] = struct{}{}
-		}
 		c.jsPresent = true
 		if ownerSourceMode(owner) != "browser" {
 			c.diags.Add("E_BROWSER_CAPABILITY_REQUIRED", diagnostic.SeverityError, "evaluate-js requires browser fetch mode", e.Span, path+".valueSource")
@@ -279,21 +272,11 @@ func (c *Compiler) compileCollection(owner *loadedDocument, n *kdl.Node, path st
 	if len(members) == 0 {
 		c.diags.Add("E_COLLECTION_EMPTY_SCHEMA", diagnostic.SeverityError, "collection requires at least one output member", n.Span, path)
 	}
-	if ownerSourceMode(owner) == "browser" {
-		c.capabilities["browser.query"] = struct{}{}
-	}
 	rowPath := path + "[]"
 	row := c.compileOutputObject(owner, members, rowPath, scopeDoc)
 	return ir.Collection{Kind: "collection", ID: path, Name: name, Selector: selector, Required: required, MinItems: min, MaxItems: max, OnRowError: onRow, Row: row, Span: n.Span}
 }
 
-func (c *Compiler) addReadCapability(owner *loadedDocument, kind string) {
-	if ownerSourceMode(owner) != "browser" {
-		return
-	}
-	c.capabilities["browser.query"] = struct{}{}
-	c.capabilities["browser.read-"+kind] = struct{}{}
-}
 func ownerSourceMode(d *loadedDocument) string {
 	if d == nil || d.root == nil {
 		return ""

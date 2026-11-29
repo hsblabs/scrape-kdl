@@ -57,7 +57,6 @@ type Compiler struct {
 	documents      map[string]*loadedDocument
 	loading        map[string]bool
 	files          []ir.SourceFile
-	capabilities   map[string]struct{}
 	jsPresent      bool
 	operationalErr error
 	entryDir       string
@@ -73,7 +72,6 @@ func New() *Compiler {
 		absolutePaths: true,
 		documents:     map[string]*loadedDocument{},
 		loading:       map[string]bool{},
-		capabilities:  map[string]struct{}{},
 	}
 }
 
@@ -376,7 +374,9 @@ func (c *Compiler) compileExtractor(d *loadedDocument) *ir.Extractor {
 
 	files := append([]ir.SourceFile{}, c.files...)
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
-	return &ir.Extractor{Kind: "extractor", IRVersion: compatibility.InitialIRVersion, LanguageVersion: languageVersion, Name: name, Version: version, Files: files, Source: sourceIR, Inputs: inputs, Transforms: transforms, Output: output, Capabilities: sortedSet(c.capabilities), Span: d.root.Span}
+	extractor := &ir.Extractor{Kind: "extractor", IRVersion: compatibility.InitialIRVersion, LanguageVersion: languageVersion, Name: name, Version: version, Files: files, Source: sourceIR, Inputs: inputs, Transforms: transforms, Output: output, Span: d.root.Span}
+	extractor.Capabilities = ir.DeriveCapabilities(extractor)
+	return extractor
 }
 
 func (c *Compiler) displayPath(path string) string {

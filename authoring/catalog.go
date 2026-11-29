@@ -8,11 +8,18 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"sync"
 
 	"github.com/hsblabs/scrape-kdl/internal/builtincontract"
 )
 
 const languageVersion20260715 = "2026-07-15"
+
+var (
+	catalog20260715Once sync.Once
+	catalog20260715     Catalog
+	catalog20260715Err  error
+)
 
 type ScalarKind string
 
@@ -158,11 +165,13 @@ func BuiltinCatalog(languageVersion string) (Catalog, error) {
 	if languageVersion != languageVersion20260715 {
 		return Catalog{}, fmt.Errorf("authoring: unsupported built-in catalog language version %q", languageVersion)
 	}
-	catalog, err := buildCatalog(languageVersion)
-	if err != nil {
-		return Catalog{}, err
+	catalog20260715Once.Do(func() {
+		catalog20260715, catalog20260715Err = buildCatalog(languageVersion20260715)
+	})
+	if catalog20260715Err != nil {
+		return Catalog{}, catalog20260715Err
 	}
-	return cloneCatalog(catalog), nil
+	return cloneCatalog(catalog20260715), nil
 }
 
 type transformMetadata struct {

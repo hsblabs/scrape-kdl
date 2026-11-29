@@ -2,11 +2,13 @@ package executor
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/big"
 	"net/url"
 	"regexp"
+	"regexp/syntax"
 	"strconv"
 	"strings"
 
@@ -326,25 +328,13 @@ func compileRuntimeRegex(arguments builtinArguments) (*regexp.Regexp, error) {
 			return nil, fmt.Errorf("flags must be a string")
 		}
 	}
-	if flags != "" {
-		seen := map[rune]bool{}
-		for _, flag := range flags {
-			if flag != 'i' && flag != 'm' && flag != 's' {
-				return nil, fmt.Errorf("unsupported regex flag %q", flag)
-			}
-			if seen[flag] {
-				return nil, fmt.Errorf("duplicate regex flag %q", flag)
-			}
-			seen[flag] = true
-		}
-		pattern = "(?" + flags + ")" + pattern
-	}
-	if strings.Contains(pattern, "(?P<") || strings.Contains(pattern, "(?<") {
-		return nil, fmt.Errorf("named capture groups are outside the portable RE2 profile")
-	}
-	compiled, err := regexp.Compile(pattern)
+	compiled, err := builtincontract.CompilePortableRegex(pattern, flags)
 	if err != nil {
-		return nil, fmt.Errorf("compile regex: %w", err)
+		var syntaxErr *syntax.Error
+		if errors.As(err, &syntaxErr) {
+			return nil, fmt.Errorf("compile regex: %w", err)
+		}
+		return nil, err
 	}
 	return compiled, nil
 }

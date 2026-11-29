@@ -130,11 +130,6 @@ func (c *Compiler) compileSource(d *loadedDocument, inputs map[string]ir.Input) 
 		}
 		workflow = c.compileWorkflow(workflowNodes[0])
 	}
-	if fetch.Mode == "http" {
-		c.capabilities["http.fetch"] = struct{}{}
-	} else {
-		c.capabilities["browser.navigate"] = struct{}{}
-	}
 	return ir.Source{Kind: "html", Fetch: fetch, SessionPolicy: policy, Workflow: workflow, Span: n.Span}
 }
 
@@ -238,27 +233,23 @@ func (c *Compiler) compileWorkflow(n *kdl.Node) []ir.WorkflowStep {
 				c.diags.Add("E_TYPE_MISMATCH", diagnostic.SeverityError, "invalid wait-for state", ch.Span, path)
 			}
 			out = append(out, ir.WaitForStep{Kind: "wait-for", Selector: sel, State: state, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.wait"] = struct{}{}
 		case "click":
 			validateNode(&c.diags, ch, 1, 1, map[string]valueExpectation{"timeout-ms": expectNonNegativeInt}, path)
 			sel, _ := stringArg(ch, 0)
 			c.checkSelector(sel, ch, path)
 			out = append(out, ir.ClickStep{Kind: "click", Selector: sel, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.input"] = struct{}{}
 		case "fill":
 			validateNode(&c.diags, ch, 2, 2, map[string]valueExpectation{"timeout-ms": expectNonNegativeInt}, path)
 			sel, _ := stringArg(ch, 0)
 			val, _ := stringArg(ch, 1)
 			c.checkSelector(sel, ch, path)
 			out = append(out, ir.FillStep{Kind: "fill", Selector: sel, Value: val, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.input"] = struct{}{}
 		case "press":
 			validateNode(&c.diags, ch, 2, 2, map[string]valueExpectation{"timeout-ms": expectNonNegativeInt}, path)
 			sel, _ := stringArg(ch, 0)
 			key, _ := stringArg(ch, 1)
 			c.checkSelector(sel, ch, path)
 			out = append(out, ir.PressStep{Kind: "press", Selector: sel, Key: key, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.input"] = struct{}{}
 		case "scroll":
 			validateNode(&c.diags, ch, 2, 2, map[string]valueExpectation{}, path)
 			x, xok := floatArg(ch, 0)
@@ -267,7 +258,6 @@ func (c *Compiler) compileWorkflow(n *kdl.Node) []ir.WorkflowStep {
 				c.diags.Add("E_TYPE_MISMATCH", diagnostic.SeverityError, "scroll requires numeric x and y", ch.Span, path)
 			}
 			out = append(out, ir.ScrollStep{Kind: "scroll", X: x, Y: y, Span: ch.Span})
-			c.capabilities["browser.scroll"] = struct{}{}
 		case "wait-for-network-idle":
 			validateNode(&c.diags, ch, 0, 0, map[string]valueExpectation{"idle-ms": expectNonNegativeInt, "timeout-ms": expectNonNegativeInt}, path)
 			idle := 500
@@ -280,30 +270,16 @@ func (c *Compiler) compileWorkflow(n *kdl.Node) []ir.WorkflowStep {
 				}
 			}
 			out = append(out, ir.NetworkIdleStep{Kind: "wait-for-network-idle", IdleMS: idle, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.network-idle"] = struct{}{}
 		case "evaluate-js":
 			validateNode(&c.diags, ch, 1, 1, map[string]valueExpectation{"timeout-ms": expectNonNegativeInt}, path)
 			src, _ := stringArg(ch, 0)
 			out = append(out, ir.EvaluateJavaScriptStep{Kind: "evaluate-js", Source: src, TimeoutMS: durationIntPtr(c, ch, "timeout-ms", path), Span: ch.Span})
-			c.capabilities["browser.evaluate-js"] = struct{}{}
 			c.jsPresent = true
 		default:
 			c.diags.Add("E_UNKNOWN_NODE", diagnostic.SeverityError, fmt.Sprintf("unknown workflow step %q", ch.Name), ch.Span, path)
 		}
 	}
 	return out
-}
-
-func positiveIntPtr(c *Compiler, n *kdl.Node, name, path string) *int {
-	v, ok := intProperty(n, name)
-	if !ok {
-		return nil
-	}
-	if v < 1 {
-		c.diags.Add("E_TYPE_MISMATCH", diagnostic.SeverityError, name+" must be positive", n.Span, path)
-		return nil
-	}
-	return &v
 }
 
 func durationIntPtr(c *Compiler, n *kdl.Node, name, path string) *int {

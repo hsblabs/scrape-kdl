@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"reflect"
+	"sync"
 	"testing"
 
 	scrapekdl "github.com/hsblabs/scrape-kdl"
@@ -282,4 +283,69 @@ func mustFloat(t *testing.T, value float64) Scalar {
 		t.Fatal(err)
 	}
 	return scalar
+}
+
+func TestBuiltinCatalogCachesAndReturnsIsolatedClones(t *testing.T) {
+	first, err := BuiltinCatalog("2026-07-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Builtins) == 0 {
+		t.Fatal("expected non-empty built-in catalog")
+	}
+	originalName := first.Builtins[0].Name
+	first.Builtins[0].Name = "mutated"
+	for index := range first.Builtins {
+		if first.Builtins[index].Name == "parse-int" {
+			for argIndex := range first.Builtins[index].NamedArguments {
+				arg := &first.Builtins[index].NamedArguments[argIndex]
+				if arg.Default != nil {
+					*arg.Default = Int(999)
+				}
+				if arg.Minimum != nil {
+					*arg.Minimum = 999
+				}
+				if len(arg.AllowedValues) > 0 {
+					arg.AllowedValues[0] = String("mutated")
+				}
+			}
+		}
+	}
+
+	second, err := BuiltinCatalog("2026-07-15")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Builtins[0].Name != originalName {
+		t.Fatalf("cached catalog was mutated: got %q, want %q", second.Builtins[0].Name, originalName)
+	}
+	parseInt := mustBuiltin(t, second, "parse-int")
+	radix := mustNamedArgument(t, parseInt, "radix")
+	if radix.Default == nil || radix.Default.Value() != int64(10) {
+		t.Fatalf("radix default was mutated: %#v", radix.Default)
+	}
+	if radix.Minimum == nil || *radix.Minimum != 2 {
+		t.Fatalf("radix minimum was mutated: %#v", radix.Minimum)
+	}
+	asArg := mustNamedArgument(t, parseInt, "as")
+	if len(asArg.AllowedValues) == 0 || asArg.AllowedValues[0].Value() == "mutated" {
+		t.Fatalf("as allowed values were mutated: %#v", asArg.AllowedValues)
+	}
+
+	var group sync.WaitGroup
+	for range 8 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			catalog, err := BuiltinCatalog("2026-07-15")
+			if err != nil {
+				t.Errorf("concurrent BuiltinCatalog error: %v", err)
+				return
+			}
+			if len(catalog.Builtins) != len(second.Builtins) {
+				t.Errorf("concurrent catalog count = %d, want %d", len(catalog.Builtins), len(second.Builtins))
+			}
+		}()
+	}
+	group.Wait()
 }
