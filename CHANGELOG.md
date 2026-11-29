@@ -2,6 +2,13 @@
 
 All notable implementation changes are recorded here. Formal releases will use Semantic Versioning.
 
+## 1.2.0 — 2026-11-29
+
+- Added offline authoring, exploration, and verification subcommands to `scrape-kdl`: `verify` (three-stage static, snapshot, and assertion oracle), `catalog` (closed-world built-in and language vocabulary export), `inspect` (bounded noise-stripped DOM skeleton), and `probe` (portable CSS selector evaluator with match counts and samples).
+- Added `scrape-kdl mcp`, a zero-dependency offline Model Context Protocol (MCP) server over stdio JSON-RPC 2.0 exposing `get_catalog`, `inspect_html`, `probe_selector`, and `verify_extractor` with optional `os.Root` workspace confinement (`--root`) and bounded file and message sizes.
+- Improved DOM selector, runtime, and browser-adapter performance: bounded `QueryLimit` inside `adapters/rod` CDP JavaScript with separated extraction lease and page-field locking, removed redundant DFS `seen` tracking in Go and TypeScript selector evaluation, guarded TypeScript `class` splitting, cached TypeScript built-in argument maps in `RuntimePlan`, and cached `authoring.BuiltinCatalog` construction with `sync.Once`.
+- Consolidated Go CLI helpers into `internal/clisupport`, shared `ir.DeriveCapabilities` and `builtincontract` portable RE2 helpers between compiler and executor, deduplicated TypeScript core utilities and split `compiler.ts` by phase, and unified npm OIDC publishing in the public release workflow.
+
 ## 1.1.1 — 2026-11-29
 
 - Fixed field cancellation propagation through `on-error` handlers, aligned shared transform error codes and cookie path matching across Go and TypeScript, fixed KDL parser node end spans, removed shared selector state writes, guarded the default HTTP transport, and prepared regexes and decoded arguments once per compiled program.
