@@ -79,7 +79,6 @@ func QueryLimit(root *Node, selector Selector, limit int) []*Node {
 	if root == nil {
 		return nil
 	}
-	seen := map[*Node]bool{}
 	result := make([]*Node, 0)
 	var walk func(*Node) bool
 	walk = func(node *Node) bool {
@@ -87,12 +86,9 @@ func QueryLimit(root *Node, selector Selector, limit int) []*Node {
 			if child.Type == ElementNode {
 				for _, group := range selector.Groups {
 					if matchesComplex(child, group, len(group.Parts)-1) {
-						if !seen[child] {
-							seen[child] = true
-							result = append(result, child)
-							if limit > 0 && len(result) >= limit {
-								return true
-							}
+						result = append(result, child)
+						if limit > 0 && len(result) >= limit {
+							return true
 						}
 						break
 					}

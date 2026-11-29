@@ -45,12 +45,10 @@ export function textContent(node: ParentNode): string {
 export function queryAll(root: ParentNode, source: string | Selector, limit = 0): ElementNode[] {
   const selector = typeof source === "string" ? parseSelector(source) : source;
   const output: ElementNode[] = [];
-  const seen = new Set<ElementNode>();
   const walk = (parent: ParentNode): boolean => {
     for (const child of parent.childNodes) {
       if (!isElement(child)) continue;
-      if (selector.groups.some((group) => matchesComplex(child, group, group.parts.length - 1)) && !seen.has(child)) {
-        seen.add(child);
+      if (selector.groups.some((group) => matchesComplex(child, group, group.parts.length - 1))) {
         output.push(child);
         if (limit > 0 && output.length >= limit) return true;
       }
@@ -83,8 +81,10 @@ function matchesComplex(node: ElementNode | undefined, selector: ComplexSelector
 function matchesCompound(node: ElementNode, compound: CompoundSelector): boolean {
   if (compound.typeName !== undefined && node.tagName.toLowerCase() !== compound.typeName) return false;
   if (compound.id !== undefined && attribute(node, "id") !== compound.id) return false;
-  const classes = (attribute(node, "class") ?? "").split(/\s+/u).filter(Boolean);
-  if (compound.classes.some((item) => !classes.includes(item))) return false;
+  if (compound.classes.length > 0) {
+    const classes = (attribute(node, "class") ?? "").split(/\s+/u).filter(Boolean);
+    if (compound.classes.some((item) => !classes.includes(item))) return false;
+  }
   if (compound.attributes.some((item) => !matchesAttribute(node, item))) return false;
   return compound.pseudos.every((item) => matchesPseudo(node, item));
 }

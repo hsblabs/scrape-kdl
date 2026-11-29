@@ -33,12 +33,15 @@ export interface RuntimeState {
   partial: boolean;
 }
 
+const EMPTY_BUILTIN_ARGUMENTS: Readonly<Record<string, JsonScalar>> = Object.freeze({});
+
 export interface RuntimePlan {
   readonly ir: ExtractorIR;
   readonly mode: "http" | "browser";
   readonly transforms: ReadonlyMap<string, TransformIR>;
   readonly selectors: ReadonlyMap<string, ReturnType<typeof parseSelector>>;
   readonly regexes: WeakMap<ResolvedTransformCallIR, PortableRegex>;
+  readonly builtinArguments: WeakMap<ResolvedTransformCallIR, Readonly<Record<string, JsonScalar>>>;
   readonly snapshotError?: ExecutionError;
 }
 
@@ -111,7 +114,14 @@ export function prepareRuntime(ir: ExtractorIR, mode: "http" | "browser"): Runti
   const selectors = new Map<string, ReturnType<typeof parseSelector>>();
   preflightOutput(ir.output, mode, selectors);
   const snapshotError = snapshotCompatibilityError(ir);
-  const plan = { ir, mode, transforms, selectors, regexes: new WeakMap<ResolvedTransformCallIR, PortableRegex>() };
+  const plan = {
+    ir,
+    mode,
+    transforms,
+    selectors,
+    regexes: new WeakMap<ResolvedTransformCallIR, PortableRegex>(),
+    builtinArguments: new WeakMap<ResolvedTransformCallIR, Readonly<Record<string, JsonScalar>>>(),
+  };
   return snapshotError === undefined ? plan : { ...plan, snapshotError };
 }
 
@@ -674,7 +684,7 @@ function applyMatch(transform: MatchTransformIR, input: JsonValue): JsonValue {
 
 // Built-in transforms are pure so HTTP and browser execution share semantics.
 function applyBuiltin(state: RuntimeState, name: string, input: JsonValue, call: ResolvedTransformCallIR): JsonValue {
-  const arguments_ = Object.fromEntries(call.namedArguments.map((item) => [item.name, item.value]));
+  const arguments_ = builtinArgumentsFor(state, call);
   if (name === "trim") return requireString(input).trim();
   if (name === "normalize-whitespace") return requireString(input).trim().split(/\s+/u).filter(Boolean).join(" ");
   if (name === "lowercase") return requireString(input).toLowerCase();
@@ -772,6 +782,15 @@ function applyBuiltin(state: RuntimeState, name: string, input: JsonValue, call:
     return input;
   }
   throw new Error(`unknown built-in ${JSON.stringify(name)}`);
+}
+
+function builtinArgumentsFor(state: RuntimeState, call: ResolvedTransformCallIR): Readonly<Record<string, JsonScalar>> {
+  if (call.namedArguments.length === 0) return EMPTY_BUILTIN_ARGUMENTS;
+  const cached = state.plan.builtinArguments.get(call);
+  if (cached !== undefined) return cached;
+  const arguments_ = Object.fromEntries(call.namedArguments.map((item) => [item.name, item.value]));
+  state.plan.builtinArguments.set(call, arguments_);
+  return arguments_;
 }
 
 function requireString(value: JsonValue): string {

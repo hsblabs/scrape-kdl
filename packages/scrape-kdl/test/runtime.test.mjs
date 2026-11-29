@@ -40,6 +40,10 @@ test("parse5 DOM boundary implements the portable selector profile", () => {
     queryAll(document, "li.entry", 2).map((node) => attribute(node, "data-k")),
     ["a", "b"],
   );
+  assert.deepEqual(
+    queryAll(document, "#s3, #types > span, #s1").map((node) => attribute(node, "id")),
+    ["s1", "s2", "s3"],
+  );
   const items = queryAll(document, "#items")[0];
   assert.equal(textContent(items), "ABC");
   assert.equal(attribute(items, "class"), "list");
