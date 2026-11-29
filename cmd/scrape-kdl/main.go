@@ -99,6 +99,8 @@ func runContext(ctx context.Context, args []string, streams commandIO) (code int
 		return cli.runCompile(ctx, args[1:])
 	case "extract":
 		return cli.runExtract(ctx, args[1:])
+	case "verify":
+		return cli.runVerify(ctx, args[1:])
 	case "version", "--version":
 		return cli.runVersion(args[1:])
 	case "help":
@@ -132,6 +134,8 @@ func (cli command) runHelp(args []string) int {
 		cli.helpCompile(cli.io.stdout)
 	case "extract":
 		cli.helpExtract(cli.io.stdout)
+	case "verify":
+		cli.helpVerify(cli.io.stdout)
 	case "version":
 		cli.helpVersion(cli.io.stdout)
 	default:
@@ -566,7 +570,7 @@ func (cli command) readSessionFile(path string) (*executor.Session, error) {
 
 func (cli command) conciseRoot(writer io.Writer) {
 	fmt.Fprintln(writer, "scrape-kdl validates, compiles, and executes Scraping KDL specifications.")
-	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|version> [options]")
+	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|verify|version> [options]")
 	fmt.Fprintln(writer, "Run 'scrape-kdl --help' for examples and full command help.")
 }
 
@@ -590,12 +594,14 @@ EXAMPLES
   scrape-kdl validate extractor.kdl
   scrape-kdl compile extractor.kdl --out extractor.ir.json
   scrape-kdl extract extractor.kdl --input id=42
+  scrape-kdl verify extractor.kdl --html page.html --json
   cat extractor.kdl | scrape-kdl validate - --json
 
 COMMANDS
   validate   Validate syntax and semantics
   compile    Compile a specification to Validated IR
   extract    Execute HTTP or offline HTML extraction
+  verify     Run three-stage static, snapshot, and assertion verification
   version    Print build version information
 
 OPTIONS
