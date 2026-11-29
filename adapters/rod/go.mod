@@ -4,7 +4,7 @@ go 1.26
 
 require (
 	github.com/go-rod/rod v0.116.2
-	github.com/hsblabs/scrape-kdl v1.1.1
+	github.com/hsblabs/scrape-kdl v1.2.0
 )
 
 require (
