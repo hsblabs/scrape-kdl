@@ -481,7 +481,7 @@ func (e *engine) preflightOutput(object ir.OutputObject) error {
 		switch typed := member.(type) {
 		case ir.Field:
 			if typed.Selection != nil {
-				if _, err := e.selector(typed.Selection.Selector); err != nil {
+				if err := e.compileSelector(typed.Selection.Selector); err != nil {
 					return &ExecutionError{Code: "E_SELECTOR_INVALID", Message: err.Error(), Path: typed.ID, Cause: err}
 				}
 			}
@@ -493,7 +493,7 @@ func (e *engine) preflightOutput(object ir.OutputObject) error {
 				return &ExecutionError{Code: "E_IR_INVALID", Message: fmt.Sprintf("unknown value source %T", typed.ValueSource), Path: typed.ID}
 			}
 		case ir.Collection:
-			if _, err := e.selector(typed.Selector); err != nil {
+			if err := e.compileSelector(typed.Selector); err != nil {
 				return &ExecutionError{Code: "E_SELECTOR_INVALID", Message: err.Error(), Path: typed.ID, Cause: err}
 			}
 			if err := e.preflightOutput(typed.Row); err != nil {
@@ -506,16 +506,28 @@ func (e *engine) preflightOutput(object ir.OutputObject) error {
 	return nil
 }
 
-func (e *engine) selector(source string) (dom.Selector, error) {
-	if cached, ok := e.selectors[source]; ok {
-		return cached, nil
+func (e *engine) compileSelector(source string) error {
+	if _, ok := e.selectors[source]; ok {
+		return nil
 	}
 	parsed, err := dom.ParseSelector(source)
 	if err != nil {
-		return dom.Selector{}, err
+		return err
 	}
 	e.selectors[source] = parsed
-	return parsed, nil
+	return nil
+}
+
+func (e *engine) selector(source, path string) (dom.Selector, error) {
+	cached, ok := e.selectors[source]
+	if !ok {
+		return dom.Selector{}, &ExecutionError{
+			Code:    "E_IR_INVALID",
+			Message: fmt.Sprintf("selector %q is missing from the prepared plan", source),
+			Path:    path,
+		}
+	}
+	return cached, nil
 }
 
 func (e *engine) executeDocument(document *dom.Node) (*Result, error) {
@@ -533,7 +545,10 @@ func (e *engine) readOutputField(scope *dom.Node, field ir.Field, path string) (
 		selected = scope
 	}
 	if field.Selection != nil {
-		selector, _ := e.selector(field.Selection.Selector)
+		selector, err := e.selector(field.Selection.Selector, path)
+		if err != nil {
+			return nil, err
+		}
 		limit := 1
 		if field.Selection.Match == "one" {
 			limit = 2
@@ -574,8 +589,11 @@ func (e *engine) readOutputField(scope *dom.Node, field ir.Field, path string) (
 	}
 }
 
-func (e *engine) queryOutputRows(scope *dom.Node, collection ir.Collection, _ string) ([]*dom.Node, error) {
-	selector, _ := e.selector(collection.Selector)
+func (e *engine) queryOutputRows(scope *dom.Node, collection ir.Collection, path string) ([]*dom.Node, error) {
+	selector, err := e.selector(collection.Selector, path)
+	if err != nil {
+		return nil, err
+	}
 	return dom.QueryAll(scope, selector), nil
 }
 

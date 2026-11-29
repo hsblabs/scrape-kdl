@@ -263,6 +263,26 @@ func TestPublicInternetHTTPClientBlocksDial(t *testing.T) {
 	}
 }
 
+func TestNewPublicInternetHTTPClientWhenDefaultTransportIsNotHTTPTransport(t *testing.T) {
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("replaced default transport")
+	})
+
+	client := NewPublicInternetHTTPClient()
+	if client == nil || client.Transport == nil {
+		t.Fatal("NewPublicInternetHTTPClient returned an unusable client")
+	}
+
+	resolver := resolverReturningAddr(t, netip.MustParseAddr("127.0.0.1"))
+	_, err := newPublicInternetHTTPClient(resolver).Get("http://rebind.example.com/")
+	var policyErr *urlPolicyError
+	if !errors.As(err, &policyErr) {
+		t.Fatalf("dial-time DNS error = %v, want urlPolicyError", err)
+	}
+}
+
 func TestFetchDocumentMapsDialRejectionToURLPolicy(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer server.Close()

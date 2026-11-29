@@ -130,7 +130,12 @@ func newPublicInternetHTTPClient(resolver *net.Resolver) *http.Client {
 			return nil
 		},
 	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	var transport *http.Transport
+	if base, ok := http.DefaultTransport.(*http.Transport); ok {
+		transport = base.Clone()
+	} else {
+		transport = &http.Transport{}
+	}
 	transport.Proxy = nil
 	transport.DialContext = dialer.DialContext
 	return &http.Client{Transport: transport}
