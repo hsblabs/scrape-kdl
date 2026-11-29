@@ -2,6 +2,13 @@
 
 All notable implementation changes are recorded here. Formal releases will use Semantic Versioning.
 
+## 1.1.1 — 2026-11-29
+
+- Fixed field cancellation propagation through `on-error` handlers, aligned shared transform error codes and cookie path matching across Go and TypeScript, fixed KDL parser node end spans, removed shared selector state writes, guarded the default HTTP transport, and prepared regexes and decoded arguments once per compiled program.
+- Hardened `@hsblabs/scrape-kdl-playwright` to accept trailing comments in `evaluate-js`, normalize relative cookie paths, wake `waitForNetworkIdle` immediately on close or invalidation during both pending-request and quiet-window waits, and guard mid-navigation `addCookies` and `newPage` invalidation races.
+- Fixed `adapters/rod` cookie target URLs, current-scope `evaluate-js` calls, extra-header cleanup, and browser process cleanup when `scrape-kdl-rod` fails to connect.
+- Expanded TypeScript CI jobs across Node.js 22 and 26 and added a project-local verification skill and fixture runner.
+
 ## 1.1.0 — 2026-09-24
 
 - Allowed collection fields to read the current row's text, HTML, or attribute
