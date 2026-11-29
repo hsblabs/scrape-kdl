@@ -19,7 +19,7 @@
     "lint:typescript": "node scripts/lint-typescript.mjs",
     "package:check": "npm run build:typescript && node scripts/check-npm-package.mjs",
     "test:typescript-contract": "npm run build:typescript && node packages/scrape-kdl/test/contract.test.mjs",
-    "test:typescript": "npm run build:typescript && node --test packages/scrape-kdl/test/*.test.mjs",
+    "test:typescript": "npm run build:typescript && node --test packages/scrape-kdl/test/*.test.mjs packages/scrape-kdl-playwright/test/lifecycle.test.mjs",
     "typecheck:api": "npm run build:typescript && tsc --project testdata/api-consumers/typescript/tsconfig.json",
     "typecheck:typescript": "npm run typecheck --workspaces --if-present",
     "verify:typescript": "npm run typecheck:typescript && npm run format:typescript:check && npm run lint:typescript && npm run test:typescript && npm run coverage:typescript && npm run package:check",

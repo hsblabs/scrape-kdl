@@ -311,3 +311,44 @@ test("waitForNetworkIdle returns when invalidated during a pending request", { t
     await page.close();
   }
 });
+
+test("waitForNetworkIdle returns when closed during the quiet window", { timeout: 30_000 }, async () => {
+  const fixture = await fixtureServer();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(fixture.url, { timeoutMs: 5_000 });
+    const waiting = adapter.waitForNetworkIdle(4_000, { timeoutMs: 1_000 });
+    const { settled, followUp } = await settledAfter(waiting, () => adapter.close());
+    assert.equal(settled, "returned");
+    await followUp;
+    await waiting;
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+test("waitForNetworkIdle returns when invalidated during the quiet window", { timeout: 30_000 }, async () => {
+  const fixture = await fixtureServer();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(fixture.url, { timeoutMs: 5_000 });
+    const waiting = adapter.waitForNetworkIdle(4_000, { timeoutMs: 1_000 });
+    const { settled, followUp } = await settledAfter(waiting, () =>
+      adapter.navigate(`${fixture.url}/first`, { timeoutMs: 5_000 }),
+    );
+    try {
+      assert.equal(settled, "returned");
+      await waiting;
+    } finally {
+      await followUp;
+    }
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await fixture.close();
+  }
+});

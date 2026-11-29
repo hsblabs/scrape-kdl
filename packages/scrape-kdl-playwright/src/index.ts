@@ -94,16 +94,21 @@ export class PlaywrightAdapter implements BrowserAdapter, BrowserAdapterLease {
             ...contextHeaders(options),
           };
           const context = await this.#browser.newContext(contextOptions);
-          if (generation !== this.#contextGeneration) {
-            await context.close();
+          if (generation !== this.#contextGeneration || this.#closed) {
+            await context.close().catch(() => undefined);
             throw new Error("navigation context was invalidated");
           }
           this.#context = context;
           context.setDefaultTimeout(this.#defaultTimeoutMs);
           context.setDefaultNavigationTimeout(this.#defaultTimeoutMs);
-          if (options.session?.cookies !== undefined)
+          if (options.session?.cookies !== undefined) {
             await context.addCookies(cookieParameters(url, options.session.cookies));
+            if (generation !== this.#contextGeneration || this.#closed)
+              throw new Error("navigation context was invalidated");
+          }
           const page = await context.newPage();
+          if (generation !== this.#contextGeneration || this.#closed)
+            throw new Error("navigation context was invalidated");
           this.#page = page;
           this.#trackRequests(page);
           await page.goto(url, { waitUntil: "load", timeout: playwrightTimeout(options.timeoutMs) });
@@ -340,13 +345,13 @@ export class PlaywrightAdapter implements BrowserAdapter, BrowserAdapterLease {
 
   async #invalidate(): Promise<void> {
     this.#contextGeneration++;
-    if (this.#closing !== undefined) return this.#closing;
     const context = this.#context;
     this.#context = undefined;
     this.#page = undefined;
     this.#pendingRequests = 0;
     this.#requestEpoch++;
     this.#notifyRequestWaiters();
+    if (this.#closing !== undefined) return this.#closing;
     if (context === undefined) return;
     this.#closing = context
       .close()
@@ -387,14 +392,32 @@ export class PlaywrightAdapter implements BrowserAdapter, BrowserAdapterLease {
   async #waitForNetworkIdle(idleMs: number): Promise<void> {
     const generation = this.#contextGeneration;
     for (;;) {
+      if (generation !== this.#contextGeneration || this.#closed) return;
       while (this.#pendingRequests > 0) {
         await new Promise<void>((resolve) => this.#requestWaiters.add(resolve));
         if (generation !== this.#contextGeneration || this.#closed) return;
       }
       const epoch = this.#requestEpoch;
-      await delay(idleMs);
+      await this.#waitForQuietWindow(idleMs);
+      if (generation !== this.#contextGeneration || this.#closed) return;
       if (this.#pendingRequests === 0 && this.#requestEpoch === epoch) return;
     }
+  }
+
+  #waitForQuietWindow(idleMs: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      let cancelTimer: (() => void) | undefined;
+      const done = (): void => {
+        if (settled) return;
+        settled = true;
+        cancelTimer?.();
+        this.#requestWaiters.delete(done);
+        resolve();
+      };
+      this.#requestWaiters.add(done);
+      cancelTimer = scheduleTimeout(idleMs, done);
+    });
   }
 
   #notifyRequestWaiters(): void {
@@ -467,10 +490,4 @@ function scheduleTimeout(milliseconds: number, callback: () => void): () => void
   return () => {
     if (timer !== undefined) clearTimeout(timer);
   };
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => {
-    scheduleTimeout(milliseconds, resolve);
-  });
 }
