@@ -1,6 +1,6 @@
 # Command-line contract
 
-The Go `scrape-kdl` binary provides `validate`, `compile`, `extract`, `verify`, `catalog`, `inspect`, `probe`, and `version`. It is the only v1 command-line distribution; the TypeScript packages do not ship a CLI.
+The Go `scrape-kdl` binary provides `validate`, `compile`, `extract`, `verify`, `catalog`, `inspect`, `probe`, `mcp`, and `version`. It is the only v1 command-line distribution; the TypeScript packages do not ship a CLI.
 
 ## Help and command discovery
 
@@ -43,6 +43,28 @@ The command-specific envelopes are:
 - `version`: `{"version": "...", "commit": "...", "built": "..."}`.
 
 The default bare `compile` and `extract` documents remain convenient for direct piping. Automation that needs an explicit success discriminator should use `--json` and check the process exit status as well.
+
+## MCP server
+
+`scrape-kdl mcp` runs an offline Model Context Protocol (MCP) server over newline-delimited JSON-RPC 2.0 on standard input and standard output, exposing four read-only tools for LLM authoring and self-repair loops:
+
+- `get_catalog`: closed-world built-in transforms, types, and language keywords for a `languageVersion`;
+- `inspect_html`: bounded, noise-stripped DOM skeleton and outline from local or inline HTML;
+- `probe_selector`: portable CSS selector evaluation, match counts, and sample values;
+- `verify_extractor`: three-stage offline static, snapshot, and assertion verification.
+
+Pass `--root DIR` to confine all local file reads and KDL relative imports to `DIR` via `os.Root`, and `--max-file-bytes BYTES` to cap individual file reads (default 32 MiB). Diagnostic errors are written only to standard error so standard output stays strictly JSON-RPC.
+
+```json
+{
+  "mcpServers": {
+    "scrape-kdl": {
+      "command": "scrape-kdl",
+      "args": ["mcp", "--root", "/path/to/workspace"]
+    }
+  }
+}
+```
 
 ## Network target policy
 

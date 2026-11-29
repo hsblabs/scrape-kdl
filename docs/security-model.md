@@ -26,6 +26,8 @@ Injected source loaders are host-owned authority boundaries. They receive lexica
 
 Core and go-rod CLI users must pass cookies and sensitive headers through `--session-file` or explicit `--session-file -` standard input; direct secret-bearing header and cookie flags are rejected. Files should be readable only by the intended user and removed or rotated according to the host application's secret-management policy.
 
+`scrape-kdl mcp` executes exclusively offline: its tools perform no HTTP requests, browser launches, or JavaScript evaluation. Individual local file reads and JSON-RPC frames are bounded (32 MiB by default), and passing `--root DIR` confines all HTML fixture reads, KDL reads, and relative KDL imports to `DIR` through `os.Root`, rejecting parent-directory traversal and symlinks that escape the root.
+
 ## Runtime safeguards
 
 The reference runtime provides:

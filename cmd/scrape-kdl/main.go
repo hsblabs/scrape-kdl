@@ -107,6 +107,8 @@ func runContext(ctx context.Context, args []string, streams commandIO) (code int
 		return cli.runInspect(args[1:])
 	case "probe":
 		return cli.runProbe(args[1:])
+	case "mcp":
+		return cli.runMCP(ctx, args[1:])
 	case "version", "--version":
 		return cli.runVersion(args[1:])
 	case "help":
@@ -148,6 +150,8 @@ func (cli command) runHelp(args []string) int {
 		cli.helpInspect(cli.io.stdout)
 	case "probe":
 		cli.helpProbe(cli.io.stdout)
+	case "mcp":
+		cli.helpMCP(cli.io.stdout)
 	case "version":
 		cli.helpVersion(cli.io.stdout)
 	default:
@@ -582,7 +586,7 @@ func (cli command) readSessionFile(path string) (*executor.Session, error) {
 
 func (cli command) conciseRoot(writer io.Writer) {
 	fmt.Fprintln(writer, "scrape-kdl validates, compiles, and executes Scraping KDL specifications.")
-	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|verify|catalog|inspect|probe|version> [options]")
+	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|verify|catalog|inspect|probe|mcp|version> [options]")
 	fmt.Fprintln(writer, "Run 'scrape-kdl --help' for examples and full command help.")
 }
 
@@ -617,6 +621,7 @@ COMMANDS
   catalog    Export closed-world built-ins and language vocabulary
   inspect    Extract a lightweight, noise-stripped DOM skeleton from HTML
   probe      Evaluate a portable CSS selector against HTML and sample matches
+  mcp        Run the offline Model Context Protocol (MCP) server over stdio
   version    Print build version information
 
 OPTIONS
