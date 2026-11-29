@@ -1,6 +1,6 @@
 # Command-line contract
 
-The Go `scrape-kdl` binary provides `validate`, `compile`, `extract`, `verify`, and `version`. It is the only v1 command-line distribution; the TypeScript packages do not ship a CLI.
+The Go `scrape-kdl` binary provides `validate`, `compile`, `extract`, `verify`, `catalog`, and `version`. It is the only v1 command-line distribution; the TypeScript packages do not ship a CLI.
 
 ## Help and command discovery
 
@@ -37,6 +37,7 @@ The command-specific envelopes are:
 - `compile`: `{"ok": true, "diagnostics": [...], "ir": {...}}` on success, or `{"ok": false, "diagnostics": [...]}` for compiler rejection;
 - `extract`: `{"ok": true, "result": {...}}` on success, or `{"ok": false, "error": {...}}` on failure;
 - `verify`: `{"ok": boolean, "stage": "static"|"snapshot"|"assertions"|"passed", "source": "...", "diagnostics": [...], "fixtures": [...]}` for verification runs, or `{"ok": false, "error": {...}}` for usage or operational failures;
+- `catalog`: `{"ok": true, "catalog": {...}}` on success, or `{"ok": false, "error": {...}}` on failure;
 - `version`: `{"version": "...", "commit": "...", "built": "..."}`.
 
 The default bare `compile` and `extract` documents remain convenient for direct piping. Automation that needs an explicit success discriminator should use `--json` and check the process exit status as well.

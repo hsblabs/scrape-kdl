@@ -101,6 +101,8 @@ func runContext(ctx context.Context, args []string, streams commandIO) (code int
 		return cli.runExtract(ctx, args[1:])
 	case "verify":
 		return cli.runVerify(ctx, args[1:])
+	case "catalog":
+		return cli.runCatalog(args[1:])
 	case "version", "--version":
 		return cli.runVersion(args[1:])
 	case "help":
@@ -136,6 +138,8 @@ func (cli command) runHelp(args []string) int {
 		cli.helpExtract(cli.io.stdout)
 	case "verify":
 		cli.helpVerify(cli.io.stdout)
+	case "catalog":
+		cli.helpCatalog(cli.io.stdout)
 	case "version":
 		cli.helpVersion(cli.io.stdout)
 	default:
@@ -570,7 +574,7 @@ func (cli command) readSessionFile(path string) (*executor.Session, error) {
 
 func (cli command) conciseRoot(writer io.Writer) {
 	fmt.Fprintln(writer, "scrape-kdl validates, compiles, and executes Scraping KDL specifications.")
-	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|verify|version> [options]")
+	fmt.Fprintln(writer, "usage: scrape-kdl <validate|compile|extract|verify|catalog|version> [options]")
 	fmt.Fprintln(writer, "Run 'scrape-kdl --help' for examples and full command help.")
 }
 
@@ -602,6 +606,7 @@ COMMANDS
   compile    Compile a specification to Validated IR
   extract    Execute HTTP or offline HTML extraction
   verify     Run three-stage static, snapshot, and assertion verification
+  catalog    Export closed-world built-ins and language vocabulary
   version    Print build version information
 
 OPTIONS
