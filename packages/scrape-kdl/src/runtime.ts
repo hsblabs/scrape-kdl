@@ -407,7 +407,14 @@ function cookieApplies(cookie: NonNullable<Session["cookies"]>[number], url: URL
     const domain = cookie.domain.toLowerCase().replace(/^\./u, "");
     if (host !== domain && !host.endsWith(`.${domain}`)) return false;
   }
-  return cookie.path === undefined || url.pathname.startsWith(cookie.path);
+  return cookie.path === undefined || cookiePathMatches(cookie.path, url.pathname);
+}
+
+// RFC 6265 path-matches on equality, a cookie path ending in "/", or "/" as the next request-path character.
+function cookiePathMatches(cookiePath: string, requestPath: string): boolean {
+  if (requestPath === cookiePath) return true;
+  if (!requestPath.startsWith(cookiePath)) return false;
+  return cookiePath.endsWith("/") || requestPath.charAt(cookiePath.length) === "/";
 }
 
 async function readBoundedBody(
@@ -622,8 +629,14 @@ async function applyDeclared(
   path: string,
 ): Promise<JsonValue> {
   const transform = state.transforms.get(symbolId);
-  if (transform === undefined) throw new Error(`unknown declared transform ${JSON.stringify(symbolId)}`);
-  if (state.callStack.has(symbolId)) throw new Error(`recursive transform invocation ${JSON.stringify(symbolId)}`);
+  if (transform === undefined)
+    throw new ExecutionError(
+      "E_TRANSFORM_MISSING",
+      `declared transform ${JSON.stringify(symbolId)} is missing from IR`,
+      { path },
+    );
+  if (state.callStack.has(symbolId))
+    throw new ExecutionError("E_TRANSFORM_RECURSION", `recursive transform call ${JSON.stringify(symbolId)}`, { path });
   state.callStack.add(symbolId);
   try {
     if (transform.kind === "pipeline") return applyCalls(state, input, transform.calls, path);
@@ -636,9 +649,18 @@ async function applyDeclared(
         { path },
       );
     const context = state.signal === undefined ? {} : { signal: state.signal };
-    const result = await implementation(context, input);
+    let result: unknown;
+    try {
+      result = await implementation(context, input);
+    } catch (error) {
+      throw new ExecutionError("E_EXTERNAL_TRANSFORM", errorMessage(error), { path, cause: error });
+    }
     if (!isJSONCompatible(result) || !matchesRuntimeType(result, transform.output))
-      throw new Error(`external transform result is not assignable to ${typeString(transform.output)}`);
+      throw new ExecutionError(
+        "E_EXTERNAL_TRANSFORM_RESULT_TYPE",
+        `external transform ${JSON.stringify(transform.name)} returned a value that is not assignable to ${typeString(transform.output)}`,
+        { path },
+      );
     return result;
   } finally {
     state.callStack.delete(symbolId);
