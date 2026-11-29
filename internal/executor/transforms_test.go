@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -524,6 +526,110 @@ func TestTransformRuntimePreservesExternalError(t *testing.T) {
 	var execution *ExecutionError
 	if !errors.As(err, &execution) || execution.Code != "E_EXTERNAL_TRANSFORM" || execution.Path != "output.value" || !errors.Is(err, cause) {
 		t.Fatalf("error = %#v", err)
+	}
+}
+
+func TestPreparedCoalesceDoesNotShareObjects(t *testing.T) {
+	objectType := typesys.Primitive("object")
+	calls := []ir.TransformCall{{
+		Target:         ir.BuiltinTarget{Kind: "builtin", Name: "coalesce"},
+		NamedArguments: []ir.NamedArgument{{Name: "value", Value: json.RawMessage(`{"n":1}`)}},
+		Input:          typesys.Nullable(objectType),
+		Output:         objectType,
+	}}
+	runtime := newTransformRuntime(context.Background(), &ir.Extractor{}, nil)
+	if err := runtime.preflightCalls(calls, "output.value"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := runtime.applyCalls(nil, calls, "output.value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstObject, ok := first.(map[string]any)
+	if !ok {
+		t.Fatalf("first result = %#v", first)
+	}
+	firstObject["n"] = json.Number("2")
+	second, err := runtime.applyCalls(nil, calls, "output.value")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondObject, ok := second.(map[string]any)
+	if !ok || secondObject["n"] != json.Number("1") {
+		t.Fatalf("second result = %#v", second)
+	}
+}
+
+func TestEqualScalarMatchesFmtNumberFormatting(t *testing.T) {
+	values := []any{
+		int(0), int(-1), int8(math.MinInt8), int8(math.MaxInt8), int16(math.MinInt16), int32(math.MaxInt32),
+		int64(math.MinInt64), int64(math.MaxInt64), uint(0), uint8(math.MaxUint8), uint16(math.MaxUint16),
+		uint32(math.MaxUint32), uint64(math.MaxUint64),
+		float32(0), float32(math.Copysign(0, -1)), float32(0.1), float32(1), float32(-1.25),
+		float32(math.SmallestNonzeroFloat32), float32(math.MaxFloat32), float32(math.SmallestNonzeroFloat32 * -1),
+		float64(0), float64(math.Copysign(0, -1)), float64(0.1), float64(1), float64(1.1), float64(-1.5),
+		float64(1e20), float64(1e21), float64(math.SmallestNonzeroFloat64), float64(math.MaxFloat64),
+		float64(math.NaN()), float64(math.Inf(1)), float64(math.Inf(-1)),
+		json.Number("1"), json.Number("1.0"), json.Number("1e2"), json.Number("-0"), json.Number("9223372036854775807"),
+	}
+	for _, value := range values {
+		got, ok := numberString(value)
+		want, wantOK := fmtCanonicalNumber(value)
+		if !ok || !wantOK || got != want {
+			t.Fatalf("numberString(%T %#v) = %q, %v; fmt = %q, %v", value, value, got, ok, want, wantOK)
+		}
+	}
+	for _, left := range values {
+		for _, right := range values {
+			leftText, _ := fmtCanonicalNumber(left)
+			rightText, _ := fmtCanonicalNumber(right)
+			if equalScalar(left, right) != (leftText == rightText) {
+				t.Fatalf("equalScalar(%T %#v, %T %#v) diverges from %q == %q", left, left, right, right, leftText, rightText)
+			}
+		}
+	}
+	allocs := testing.AllocsPerRun(100, func() {
+		for _, left := range values {
+			for _, right := range values {
+				equalScalar(left, right)
+			}
+		}
+	})
+	if allocs != 0 {
+		t.Fatalf("equalScalar allocated %f times per call", allocs)
+	}
+}
+
+func fmtCanonicalNumber(value any) (string, bool) {
+	switch typed := value.(type) {
+	case json.Number:
+		return typed.String(), true
+	case int:
+		return fmt.Sprintf("%d", typed), true
+	case int8:
+		return fmt.Sprintf("%d", typed), true
+	case int16:
+		return fmt.Sprintf("%d", typed), true
+	case int32:
+		return fmt.Sprintf("%d", typed), true
+	case int64:
+		return fmt.Sprintf("%d", typed), true
+	case uint:
+		return fmt.Sprintf("%d", typed), true
+	case uint8:
+		return fmt.Sprintf("%d", typed), true
+	case uint16:
+		return fmt.Sprintf("%d", typed), true
+	case uint32:
+		return fmt.Sprintf("%d", typed), true
+	case uint64:
+		return fmt.Sprintf("%d", typed), true
+	case float32:
+		return fmt.Sprintf("%g", typed), true
+	case float64:
+		return fmt.Sprintf("%g", typed), true
+	default:
+		return "", false
 	}
 }
 

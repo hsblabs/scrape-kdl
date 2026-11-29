@@ -12,10 +12,14 @@ type outputReader[Scope any] interface {
 	queryOutputRows(Scope, ir.Collection, string) ([]Scope, error)
 }
 
+type outputTransforms interface {
+	applyCalls(value any, calls []ir.TransformCall, path string) (any, error)
+}
+
 type outputWalker[Scope any] struct {
 	ctx        context.Context
 	reader     outputReader[Scope]
-	transforms *transformRuntime
+	transforms outputTransforms
 	warnings   *[]Warning
 	partial    *bool
 }
@@ -56,10 +60,16 @@ func (walker *outputWalker[Scope]) executeField(scope Scope, field ir.Field, pat
 		if _, missing := err.(missingValue); missing {
 			return handleMissingOutput(field, path, err.Error())
 		}
+		if isExecutionCanceled(err) {
+			return nil, err
+		}
 		return recoverOutputField(walker.partial, walker.warnings, field, path, err)
 	}
 	value, err = walker.transforms.applyCalls(value, field.Transforms, path)
 	if err != nil {
+		if isExecutionCanceled(err) {
+			return nil, err
+		}
 		return recoverOutputField(walker.partial, walker.warnings, field, path, err)
 	}
 	if !matchesRuntimeType(value, field.SuccessfulType) {

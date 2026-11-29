@@ -274,10 +274,16 @@ func (p *parser) recoverNode() {
 func previousEnd(start source.Span, n *Node) source.Span {
 	end := start
 	if len(n.Properties) > 0 {
-		end = n.Properties[len(n.Properties)-1].Span
+		property := n.Properties[len(n.Properties)-1].Span
+		if property.End.Offset > end.End.Offset {
+			end = property
+		}
 	}
 	if len(n.Arguments) > 0 {
-		end = n.Arguments[len(n.Arguments)-1].Span
+		argument := n.Arguments[len(n.Arguments)-1].Span
+		if argument.End.Offset > end.End.Offset {
+			end = argument
+		}
 	}
 	return end
 }

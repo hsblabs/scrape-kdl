@@ -239,3 +239,58 @@ test("cancellation code matches the shared runtime contract", async () => {
   await assert.rejects(program.extract({ id: "x" }, { signal: controller.signal }),
     (error) => error instanceof ExecutionError && error.code === contract.code);
 });
+
+test("declared transform failures use the shared execution codes", async () => {
+  const html = `<b id="value">Ada</b>`;
+  const recursive = await compileSpec(`${sourcePrefix}
+  transform "loop" input="string" output="string" { pipeline { apply "loop" } }
+  field "value" type="string" required=#true { select "#value"; value "text"; apply "loop" }
+}`);
+  await assert.rejects(executeHTML(recursive.ir, html), (error) =>
+    error instanceof ExecutionError && error.code === "E_TRANSFORM_RECURSION" && error.path === "output.value");
+
+  const declared = await compileSpec(`${sourcePrefix}
+  transform "identity" input="string" output="string" { pipeline { apply "trim" } }
+  field "value" type="string" required=#true { select "#value"; value "text"; apply "identity" }
+}`);
+  await assert.rejects(executeHTML({ ...declared.ir, transforms: [] }, html), (error) =>
+    error instanceof ExecutionError && error.code === "E_TRANSFORM_MISSING" && error.path === "output.value");
+
+  const external = await compileSpec(`${sourcePrefix}
+  transform "decorate" input="string" output="string" { external symbol="decorate" }
+  field "value" type="string" required=#true { select "#value"; value "text"; apply "decorate" }
+}`);
+  await assert.rejects(executeHTML(external.ir, html, {
+    externalTransforms: { decorate() { throw new Error("host failure"); } },
+  }), (error) => error instanceof ExecutionError && error.code === "E_EXTERNAL_TRANSFORM" && error.path === "output.value");
+  await assert.rejects(executeHTML(external.ir, html, {
+    externalTransforms: { decorate() { return 1; } },
+  }), (error) => error instanceof ExecutionError && error.code === "E_EXTERNAL_TRANSFORM_RESULT_TYPE" && error.path === "output.value");
+});
+
+test("cookie path /admin is not sent to /administrator", async () => {
+  const cases = [
+    { url: "https://example.test/admin", path: "/admin", sent: true },
+    { url: "https://example.test/admin/", path: "/admin", sent: true },
+    { url: "https://example.test/admin/settings", path: "/admin", sent: true },
+    { url: "https://example.test/administrator", path: "/admin", sent: false },
+    { url: "https://example.test/admin/settings", path: "/admin/", sent: true },
+    { url: "https://example.test/admin", path: "/admin/", sent: false },
+    { url: "https://example.test/administrator", path: "/", sent: true },
+  ];
+  for (const item of cases) {
+    const program = await compileSpec(`extractor "runtime" version="2026-07-15" language-version="2026-07-15" {
+  source "html" { fetch mode="http" url="${item.url}"; session policy="optional" }
+  field "title" type="string" required=#true { select "h1"; value "text" }
+}`);
+    let cookie = "unset";
+    await program.extract({}, {
+      fetch: async (_input, init) => {
+        cookie = init.headers.get("cookie");
+        return new Response("<h1>ok</h1>");
+      },
+      session: { cookies: [{ name: "sid", value: "1", path: item.path }] },
+    });
+    assert.equal(cookie, item.sent ? "sid=1" : null, `${item.path} -> ${item.url}`);
+  }
+});

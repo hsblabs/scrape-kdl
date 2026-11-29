@@ -1737,6 +1737,105 @@ func TestExecuteHTTPCustomRedirectCanStripSessionHeaders(t *testing.T) {
 	}
 }
 
+func TestPrepareReusesDecodedTransformsAfterIRMutation(t *testing.T) {
+	const spec = `extractor "prepared-static" version="2026-07-15" language-version="2026-07-15" {
+  source "html" { fetch mode="http" url="https://example.invalid/item" }
+  transform "label" input="string" output="string" {
+    match {
+      case "b" "beta"
+      default "other"
+    }
+  }
+  field "title" type="string" required=#true {
+    select "h1"
+    value "text"
+    apply "regex-replace" pattern="a+" replacement="b"
+    apply "label"
+  }
+}`
+	path := compileTestSpec(t, spec)
+	extractor, diagnostics := compileFile(t, path)
+	if diagnostics.HasErrors() {
+		t.Fatalf("compile diagnostics = %#v", diagnostics)
+	}
+	prepared, err := Prepare(extractor)
+	if err != nil || prepared.postBindingError != nil {
+		t.Fatalf("prepare error = %v, post-binding = %v", err, prepared.postBindingError)
+	}
+	field := extractor.Output.Members[0].(ir.Field)
+	for index := range field.Transforms {
+		for argument := range field.Transforms[index].NamedArguments {
+			field.Transforms[index].NamedArguments[argument].Value = json.RawMessage(`"corrupt"`)
+		}
+	}
+	match := extractor.Transforms[0].(ir.MatchTransform)
+	match.Cases[0].When = json.RawMessage(`"zzz"`)
+	match.Cases[0].Then = json.RawMessage(`"nope"`)
+	match.Default = json.RawMessage(`"nope"`)
+	extractor.Transforms[0] = match
+
+	result, err := prepared.ExecuteHTML(context.Background(), `<h1>aa</h1>`, Options{})
+	if err != nil || result.Value["title"] != "beta" {
+		t.Fatalf("result = %#v, error = %v", result, err)
+	}
+	reprepared, err := Prepare(extractor)
+	if err != nil || reprepared.postBindingError != nil {
+		t.Fatalf("reprepare error = %v, post-binding = %v", err, reprepared.postBindingError)
+	}
+	mutated, err := reprepared.ExecuteHTML(context.Background(), `<h1>aa</h1>`, Options{})
+	if err != nil || mutated.Value["title"] != "nope" {
+		t.Fatalf("mutated IR result = %#v, error = %v", mutated, err)
+	}
+	again, err := prepared.ExecuteHTML(context.Background(), `<h1>aa</h1>`, Options{})
+	if err != nil || again.Value["title"] != "beta" {
+		t.Fatalf("original prepared result after reprepare = %#v, error = %v", again, err)
+	}
+}
+
+func TestPrepareRejectsInvalidRegexBeforeRows(t *testing.T) {
+	const spec = `extractor "invalid-regex" version="2026-07-15" language-version="2026-07-15" {
+  source "html" { fetch mode="http" url="https://example.invalid/item" }
+  collection "items" {
+    select "li"
+    field "value" type="string?" {
+      select "span"
+      value "text"
+      apply "regex-replace" pattern="a" replacement="b"
+      on-error "null"
+    }
+  }
+}`
+	path := compileTestSpec(t, spec)
+	extractor, diagnostics := compileFile(t, path)
+	if diagnostics.HasErrors() {
+		t.Fatalf("compile diagnostics = %#v", diagnostics)
+	}
+	collection := extractor.Output.Members[0].(ir.Collection)
+	field := collection.Row.Members[0].(ir.Field)
+	replaced := false
+	for index := range field.Transforms[0].NamedArguments {
+		if field.Transforms[0].NamedArguments[index].Name == "pattern" {
+			field.Transforms[0].NamedArguments[index].Value = json.RawMessage(`"("`)
+			replaced = true
+		}
+	}
+	if !replaced {
+		t.Fatal("regex pattern argument was not stored on the call")
+	}
+	prepared, err := Prepare(extractor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var execution *ExecutionError
+	if !errors.As(prepared.postBindingError, &execution) || execution.Code != "E_TRANSFORM" || !strings.Contains(execution.Message, "compile regex") {
+		t.Fatalf("prepare error = %#v", prepared.postBindingError)
+	}
+	_, err = prepared.ExecuteHTML(context.Background(), `<ul><li><span>a</span></li><li><span>aa</span></li></ul>`, Options{})
+	if !errors.As(err, &execution) || execution.Code != "E_TRANSFORM" || !strings.Contains(execution.Message, "compile regex") {
+		t.Fatalf("execute error = %#v", err)
+	}
+}
+
 func TestExecuteHTTPPreservesParentCancellation(t *testing.T) {
 	spec := `extractor "canceled" version="2026-07-15" language-version="2026-07-15" {
   source "html" { fetch mode="http" url="https://example.invalid" }

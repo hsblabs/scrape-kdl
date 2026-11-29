@@ -20,7 +20,7 @@
       "code": "E_BROWSER_CAPABILITY_REQUIRED",
       "severity": "error",
       "message": "evaluate-js requires browser fetch mode",
-      "span": { "file": "http-js.kdl", "start": { "offset": 200, "line": 7, "column": 5 }, "end": { "offset": 234, "line": 7, "column": 39 } },
+      "span": { "file": "http-js.kdl", "start": { "offset": 200, "line": 7, "column": 5 }, "end": { "offset": 268, "line": 7, "column": 73 } },
       "path": "output.title.valueSource"
     }
   ],
@@ -37,7 +37,7 @@
       "code": "E_REGEX_INVALID",
       "severity": "error",
       "message": "error parsing regexp: invalid or unsupported Perl syntax: `(?=`",
-      "span": { "file": "regex-lookahead.kdl", "start": { "offset": 255, "line": 9, "column": 5 }, "end": { "offset": 277, "line": 9, "column": 27 } },
+      "span": { "file": "regex-lookahead.kdl", "start": { "offset": 255, "line": 9, "column": 5 }, "end": { "offset": 294, "line": 9, "column": 44 } },
       "path": "output.value.transforms[0]"
     }
   ],
@@ -46,7 +46,7 @@
       "code": "E_TYPE_MISMATCH",
       "severity": "error",
       "message": "timeout-ms must not exceed 9223372036854",
-      "span": { "file": "timeout-overflow.kdl", "start": { "offset": 177, "line": 5, "column": 7 }, "end": { "offset": 194, "line": 5, "column": 24 } },
+      "span": { "file": "timeout-overflow.kdl", "start": { "offset": 177, "line": 5, "column": 7 }, "end": { "offset": 219, "line": 5, "column": 49 } },
       "path": "source.workflow[0]"
     }
   ],

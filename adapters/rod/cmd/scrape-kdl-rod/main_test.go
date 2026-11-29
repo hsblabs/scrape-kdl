@@ -85,6 +85,35 @@ func TestRunRequiresSpec(t *testing.T) {
 	assertOneJSONDocument(t, stdout.String())
 }
 
+func TestParseInvocationDefaultUserAgentFollowsBuildVersion(t *testing.T) {
+	previous := version
+	version = "9.9.9-test"
+	t.Cleanup(func() { version = previous })
+
+	command, err := parseInvocation([]string{"--spec", "extractor.kdl"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if command.userAgent != "scrape-kdl/9.9.9-test" {
+		t.Fatalf("default User-Agent = %q", command.userAgent)
+	}
+	overridden, err := parseInvocation([]string{"--spec", "extractor.kdl", "--user-agent", "custom-agent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.userAgent != "custom-agent" {
+		t.Fatalf("explicit User-Agent = %q", overridden.userAgent)
+	}
+
+	var stdout, stderr strings.Builder
+	if code := run([]string{"--help"}, nil, &stdout, &stderr); code != exitSuccess || stderr.Len() != 0 {
+		t.Fatalf("help code = %d, stderr = %q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "scrape-kdl/9.9.9-test") {
+		t.Fatalf("help = %q", stdout.String())
+	}
+}
+
 func TestParseInvocationKeepsCLIContractPure(t *testing.T) {
 	command, err := parseInvocation([]string{"--spec", "extractor.kdl", "--input", "id=42", "-o", "-", "--timeout", "5s"})
 	if err != nil {

@@ -70,9 +70,9 @@
           "column": 3
         },
         "end": {
-          "offset": 168,
+          "offset": 197,
           "line": 6,
-          "column": 13
+          "column": 42
         }
       }
     }
@@ -105,9 +105,9 @@
               "column": 5
             },
             "end": {
-              "offset": 261,
+              "offset": 273,
               "line": 9,
-              "column": 16
+              "column": 28
             }
           }
         },
@@ -216,9 +216,9 @@
                     "column": 7
                   },
                   "end": {
-                    "offset": 461,
+                    "offset": 473,
                     "line": 17,
-                    "column": 19
+                    "column": 31
                   }
                 }
               },
@@ -262,9 +262,9 @@
                     "column": 7
                   },
                   "end": {
-                    "offset": 546,
+                    "offset": 558,
                     "line": 20,
-                    "column": 22
+                    "column": 34
                   }
                 }
               },
@@ -346,9 +346,9 @@
                       "column": 7
                     },
                     "end": {
-                      "offset": 620,
+                      "offset": 628,
                       "line": 23,
-                      "column": 24
+                      "column": 32
                     }
                   }
                 }

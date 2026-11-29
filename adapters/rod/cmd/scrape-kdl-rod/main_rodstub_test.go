@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,10 +15,12 @@ import (
 	"time"
 
 	"github.com/go-rod/rod"
+	"github.com/go-rod/rod/lib/launcher"
 )
 
 func TestRodstubCLIPropagatesInvocationToBrowserExtraction(t *testing.T) {
 	rod.ResetObservations()
+	launcher.ResetLifecycle()
 	spec := writeBrowserSpec(t, "https://93.184.216.34/{id}")
 	session := filepath.Join(t.TempDir(), "session.json")
 	if err := os.WriteFile(session, []byte(`{"headers":{"X-Test":["one","two"]},"cookies":[{"name":"sid","value":"secret"}]}`), 0o600); err != nil {
@@ -59,6 +62,29 @@ func TestRodstubCLIPropagatesInvocationToBrowserExtraction(t *testing.T) {
 	}
 	if !containsDuration(observed.Timeouts, 5*time.Second) {
 		t.Fatalf("timeouts = %#v", observed.Timeouts)
+	}
+	if lifecycle := launcher.Lifecycle(); len(lifecycle) != 0 {
+		t.Fatalf("browser lifecycle = %#v", lifecycle)
+	}
+}
+
+func TestRodstubCLICleansUpBrowserWhenConnectFails(t *testing.T) {
+	rod.ResetObservations()
+	launcher.ResetLifecycle()
+	rod.SetConnectError(errors.New("connect refused"))
+	t.Cleanup(func() { rod.SetConnectError(nil) })
+	spec := writeBrowserSpec(t, "https://93.184.216.34/{id}")
+	var stdout, stderr strings.Builder
+	code := runContext(context.Background(), []string{
+		"--spec", spec,
+		"--input", "id=42",
+		"--json",
+	}, commandIO{stdout: &stdout, stderr: &stderr})
+	if code != exitProcessing || !strings.Contains(stderr.String(), "connect browser") {
+		t.Fatalf("code = %d, stdout = %q, stderr = %q", code, stdout.String(), stderr.String())
+	}
+	if got, want := launcher.Lifecycle(), []string{"kill", "cleanup"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("browser lifecycle = %#v", got)
 	}
 }
 

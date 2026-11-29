@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/go-rod/rod"
 	"github.com/go-rod/rod/lib/input"
+	"github.com/go-rod/rod/lib/proto"
 	scrapekdl "github.com/hsblabs/scrape-kdl"
 )
 
@@ -70,6 +73,198 @@ func TestSessionValuesPreserveDeterministicOrder(t *testing.T) {
 	if _, err := cookieParams("://invalid", []*http.Cookie{{Name: "value"}}); err == nil {
 		t.Fatal("cookieParams accepted an invalid target URL")
 	}
+}
+
+func TestCookieParamsKeepsHostWhenPathHasNoSlash(t *testing.T) {
+	tests := []struct {
+		name     string
+		target   string
+		path     string
+		wantHost string
+		wantPort string
+		wantPath string
+	}{
+		{
+			name:     "relative",
+			target:   "https://example.invalid:8443/base",
+			path:     "session",
+			wantHost: "example.invalid",
+			wantPort: "8443",
+			wantPath: "/session",
+		},
+		{
+			name:     "absolute",
+			target:   "https://example.invalid/base",
+			path:     "/already",
+			wantHost: "example.invalid",
+			wantPath: "/already",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			params, err := cookieParams(tt.target, []*http.Cookie{{
+				Name:  "sid",
+				Value: "secret",
+				Path:  tt.path,
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(params) != 1 {
+				t.Fatalf("params = %#v", params)
+			}
+			parsed, err := url.Parse(params[0].URL)
+			if err != nil {
+				t.Fatalf("cookie URL %q: %v", params[0].URL, err)
+			}
+			if parsed.Hostname() != tt.wantHost || parsed.Port() != tt.wantPort || parsed.Path != tt.wantPath {
+				t.Fatalf("cookie URL = %q", params[0].URL)
+			}
+			if params[0].Path != tt.wantPath {
+				t.Fatalf("cookie path = %q", params[0].Path)
+			}
+		})
+	}
+}
+
+func TestCurrentScopeSourceSurvivesTrailingLineComment(t *testing.T) {
+	source := "() => \"//\" // tail"
+	wrapped := currentScopeSource(source)
+	if !strings.Contains(wrapped, source) {
+		t.Fatalf("wrapper dropped the script: %q", wrapped)
+	}
+	if !codeContains(wrapped, ")(this)") {
+		t.Fatalf("trailing line comment hides the current-scope call: %q", wrapped)
+	}
+}
+
+func TestNavigateReleasesHeadersAfterFailedStep(t *testing.T) {
+	session := &scrapekdl.Session{
+		Headers: http.Header{"X-Test": []string{"1"}},
+		Cookies: []*http.Cookie{{Name: "sid", Value: "secret", Path: "/"}},
+	}
+	cases := []struct {
+		name string
+		page *fakeNavPage
+		want error
+	}{
+		{name: "cookies", page: &fakeNavPage{cookiesErr: errNavCookies}, want: errNavCookies},
+		{name: "navigate", page: &fakeNavPage{navigateErr: errNavNavigate}, want: errNavNavigate},
+		{name: "wait load", page: &fakeNavPage{waitErr: errNavWait}, want: errNavWait},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			adapter := newAdapter(&rod.Page{}, false, nil)
+			err := adapter.navigate(tt.page, "https://example.invalid/start", scrapekdl.BrowserNavigateOptions{Session: session})
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("navigate error = %v, want %v", err, tt.want)
+			}
+			if tt.page.cleanups != 1 {
+				t.Fatalf("header cleanups = %d, want 1", tt.page.cleanups)
+			}
+		})
+	}
+
+	t.Run("cookie target", func(t *testing.T) {
+		page := &fakeNavPage{}
+		adapter := newAdapter(&rod.Page{}, false, nil)
+		err := adapter.navigate(page, "://bad", scrapekdl.BrowserNavigateOptions{Session: session})
+		if err == nil {
+			t.Fatal("expected a cookie target error")
+		}
+		if page.cleanups != 1 {
+			t.Fatalf("header cleanups = %d, want 1", page.cleanups)
+		}
+	})
+
+	t.Run("success", func(t *testing.T) {
+		page := &fakeNavPage{}
+		adapter := newAdapter(&rod.Page{}, false, nil)
+		if err := adapter.navigate(page, "https://example.invalid/start", scrapekdl.BrowserNavigateOptions{Session: session}); err != nil {
+			t.Fatal(err)
+		}
+		if page.cleanups != 0 {
+			t.Fatalf("header cleanups = %d, want 0", page.cleanups)
+		}
+	})
+}
+
+type fakeNavPage struct {
+	cookiesErr  error
+	navigateErr error
+	waitErr     error
+	cleanups    int
+}
+
+func (p *fakeNavPage) SetUserAgent(*proto.NetworkSetUserAgentOverride) error { return nil }
+func (p *fakeNavPage) SetExtraHeaders([]string) (func(), error) {
+	return func() { p.cleanups++ }, nil
+}
+func (p *fakeNavPage) SetCookies([]*proto.NetworkCookieParam) error { return p.cookiesErr }
+func (p *fakeNavPage) Navigate(string) error                        { return p.navigateErr }
+func (p *fakeNavPage) WaitLoad() error                              { return p.waitErr }
+
+var (
+	errNavCookies  = errors.New("set cookies")
+	errNavNavigate = errors.New("navigate")
+	errNavWait     = errors.New("wait load")
+)
+
+func codeContains(js, needle string) bool {
+	var b strings.Builder
+	inLine := false
+	inBlock := false
+	var inStr byte
+	escaped := false
+	for i := 0; i < len(js); i++ {
+		c := js[i]
+		if inLine {
+			if c == '\n' {
+				inLine = false
+				b.WriteByte('\n')
+			}
+			continue
+		}
+		if inBlock {
+			if c == '*' && i+1 < len(js) && js[i+1] == '/' {
+				inBlock = false
+				i++
+			}
+			continue
+		}
+		if inStr != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' && inStr != '`' {
+				escaped = true
+				continue
+			}
+			if c == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		if c == '/' && i+1 < len(js) {
+			if js[i+1] == '/' {
+				inLine = true
+				i++
+				continue
+			}
+			if js[i+1] == '*' {
+				inBlock = true
+				i++
+				continue
+			}
+		}
+		if c == '\'' || c == '"' || c == '`' {
+			inStr = c
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return strings.Contains(b.String(), needle)
 }
 
 func TestAcquireSerializesAndReleaseIsIdempotent(t *testing.T) {

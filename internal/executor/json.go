@@ -23,12 +23,3 @@ func decodeJSON(raw json.RawMessage) (any, error) {
 	}
 	return value, nil
 }
-
-func namedArgument(arguments map[string]json.RawMessage, name string) (any, bool, error) {
-	raw, ok := arguments[name]
-	if !ok {
-		return nil, false, nil
-	}
-	value, err := decodeJSON(raw)
-	return value, true, err
-}

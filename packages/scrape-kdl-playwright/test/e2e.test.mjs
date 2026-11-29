@@ -190,3 +190,124 @@ test("timeout, cancellation, and navigation failure clean up before recovery", {
     await fixture.close();
   }
 });
+
+test("evaluate accepts a trailing line comment", { timeout: 30_000 }, async () => {
+  const fixture = await fixtureServer();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(fixture.url, { timeoutMs: 5_000 });
+    assert.equal(await adapter.evaluate("() => 'document-ok' // trailing", { timeoutMs: 5_000 }), "document-ok");
+    const [body] = await adapter.queryAll(undefined, "body", {});
+    assert.ok(body);
+    assert.equal(
+      await adapter.evaluate("(element) => element.localName // trailing", { timeoutMs: 5_000, scope: body }),
+      "body",
+    );
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+test("a cookie path without a leading slash is sent to the navigation url", { timeout: 30_000 }, async () => {
+  const fixture = await fixtureServer();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(`${fixture.url}/session`, {
+      timeoutMs: 5_000,
+      session: { cookies: [{ name: "sid", value: "fixture", path: "session" }] },
+    });
+    const documentRequest = fixture.observations.find((entry) => entry.url === "/session");
+    assert.ok(documentRequest);
+    assert.equal(documentRequest.cookie, "sid=fixture");
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await fixture.close();
+  }
+});
+
+async function hangingPage() {
+  const hits = [];
+  const server = createServer((request, response) => {
+    hits.push(request.url ?? "");
+    if (request.url === "/hang") return;
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end("<!doctype html><script>fetch('/hang')</script>");
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  return {
+    hits,
+    url: `http://127.0.0.1:${address.port}`,
+    close: async () => {
+      server.closeAllConnections();
+      await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    },
+  };
+}
+
+async function settledAfter(promise, action) {
+  let settled = "pending";
+  promise.then(
+    () => {
+      settled = "returned";
+    },
+    () => {
+      settled = "rejected";
+    },
+  );
+  const followUp = action();
+  await new Promise((resolve) => setImmediate(resolve));
+  return { settled, followUp };
+}
+
+test("waitForNetworkIdle returns when closed during a pending request", { timeout: 30_000 }, async () => {
+  const page = await hangingPage();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(page.url, { timeoutMs: 5_000 });
+    assert.ok(page.hits.includes("/hang"));
+    const waiting = adapter.waitForNetworkIdle(4_000, { timeoutMs: 10_000 });
+    const { settled, followUp } = await settledAfter(waiting, () => adapter.close());
+    assert.equal(settled, "returned");
+    await followUp;
+    await waiting;
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await page.close();
+  }
+});
+
+test("waitForNetworkIdle returns when invalidated during a pending request", { timeout: 30_000 }, async () => {
+  const page = await hangingPage();
+  const browser = await browserType.launch(launchOptions);
+  const adapter = new PlaywrightAdapter(browser);
+  try {
+    await adapter.navigate(page.url, { timeoutMs: 5_000 });
+    assert.ok(page.hits.includes("/hang"));
+    const waiting = adapter.waitForNetworkIdle(4_000, { timeoutMs: 10_000 });
+    const { settled, followUp } = await settledAfter(waiting, () =>
+      adapter.navigate(`${page.url}/next`, { timeoutMs: 5_000 }),
+    );
+    try {
+      assert.equal(settled, "returned");
+      await waiting;
+    } finally {
+      await followUp;
+    }
+  } finally {
+    await adapter.close();
+    await browser.close();
+    await page.close();
+  }
+});

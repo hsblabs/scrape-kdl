@@ -193,14 +193,14 @@ export class PlaywrightAdapter implements BrowserAdapter, BrowserAdapterLease {
       options.scope === undefined
         ? () =>
             this.#requiredPage().evaluate(async (script) => {
-              const callable: unknown = (0, eval)(`(${script})`);
+              const callable: unknown = (0, eval)(`(\n${script}\n)`);
               if (typeof callable !== "function")
                 throw new Error("JavaScript source must evaluate to a callable function");
               return await callable();
             }, source)
         : () =>
             unwrap(options.scope!).evaluate(async (element, script) => {
-              const callable: unknown = (0, eval)(`(${script})`);
+              const callable: unknown = (0, eval)(`(\n${script}\n)`);
               if (typeof callable !== "function")
                 throw new Error("JavaScript source must evaluate to a callable function");
               return await callable(element);
@@ -385,8 +385,12 @@ export class PlaywrightAdapter implements BrowserAdapter, BrowserAdapterLease {
   }
 
   async #waitForNetworkIdle(idleMs: number): Promise<void> {
+    const generation = this.#contextGeneration;
     for (;;) {
-      while (this.#pendingRequests > 0) await new Promise<void>((resolve) => this.#requestWaiters.add(resolve));
+      while (this.#pendingRequests > 0) {
+        await new Promise<void>((resolve) => this.#requestWaiters.add(resolve));
+        if (generation !== this.#contextGeneration || this.#closed) return;
+      }
       const epoch = this.#requestEpoch;
       await delay(idleMs);
       if (this.#pendingRequests === 0 && this.#requestEpoch === epoch) return;
@@ -416,13 +420,16 @@ function contextHeaders(options: BrowserNavigateOptions): Pick<BrowserContextOpt
   return { extraHTTPHeaders: headers };
 }
 
+function cookiePath(path: string | undefined): string {
+  if (path !== undefined && path.startsWith("/")) return path;
+  return `/${path ?? ""}`;
+}
+
 function cookieParameters(target: string, cookies: readonly SessionCookie[]): CookieParameter[] {
   const url = new URL(target);
   return cookies.map((cookie) => {
-    const scope =
-      cookie.domain === undefined
-        ? { url: `${url.origin}${cookie.path ?? "/"}` }
-        : { domain: cookie.domain, path: cookie.path ?? "/" };
+    const path = cookiePath(cookie.path);
+    const scope = cookie.domain === undefined ? { url: `${url.origin}${path}` } : { domain: cookie.domain, path };
     return {
       name: cookie.name,
       value: cookie.value,
