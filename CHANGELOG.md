@@ -5,7 +5,7 @@ All notable implementation changes are recorded here. Formal releases will use S
 ## Unreleased
 
 - Raised the minimum Node.js version of `@hsblabs/scrape-kdl` and `@hsblabs/scrape-kdl-playwright` from 22 to 26 (`engines.node` is now `>=26`). Consumers on Node.js 22 through 25 must upgrade Node.js or stay on 1.2.0. Bun 1.3 or later remains supported for the core package.
-- Moved repository development to Bun 1.4.4: `bun install` with `bun.lock`, `bun fmt` replaces Prettier, oxlint replaces the custom source lint script, `bun test` runs the unit tests, and `bun check` typechecks. Coverage thresholds, conformance, the clean-consumer package smoke test, and Playwright E2E still run on Node.js 26. Published package contents are unchanged.
+- Moved repository development to Bun 1.4.5, pinned in `mise.toml`: `bun install` with `bun.lock`, `bun fmt` replaces Prettier, oxlint replaces the custom source lint script, `bun test` runs the unit tests, and `bun check` typechecks. Coverage thresholds, conformance, the clean-consumer package smoke test, and Playwright E2E still run on Node.js 26. Published package contents are unchanged.
 
 ## 1.2.0 — 2026-11-29
 
