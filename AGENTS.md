@@ -137,7 +137,7 @@ Read `SECURITY.md` and `docs/security-model.md` before security-sensitive change
 
 ## Tests and fixtures
 
-Choose the narrowest relevant test first, then run the repository verification suite.
+Choose the narrowest relevant test first, then run the repository verification suite. For scripted end-to-end CLI, HTTP fixture server, TypeScript, and browser adapter verification with isolated runs and preserved proof artifacts, use the project `verify` skill at `.agents/skills/verify/SKILL.md` (helper: `.agents/skills/verify/scripts/verify-env.sh`).
 
 Common commands:
 
