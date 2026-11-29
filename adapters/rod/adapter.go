@@ -157,10 +157,7 @@ func (a *Adapter) Close() error {
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.cleanup != nil {
-		a.cleanup()
-		a.cleanup = nil
-	}
+	a.releaseCleanup()
 	if a.owned && a.page != nil {
 		err := a.page.Close()
 		a.page = nil
@@ -170,6 +167,14 @@ func (a *Adapter) Close() error {
 	return nil
 }
 
+type pageNavigation interface {
+	SetUserAgent(*proto.NetworkSetUserAgentOverride) error
+	SetExtraHeaders([]string) (func(), error)
+	SetCookies([]*proto.NetworkCookieParam) error
+	Navigate(string) error
+	WaitLoad() error
+}
+
 func (a *Adapter) Navigate(ctx context.Context, target string, options scrapekdl.BrowserNavigateOptions) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -177,10 +182,11 @@ func (a *Adapter) Navigate(ctx context.Context, target string, options scrapekdl
 	if err != nil {
 		return err
 	}
-	if a.cleanup != nil {
-		a.cleanup()
-		a.cleanup = nil
-	}
+	return a.navigate(page, target, options)
+}
+
+func (a *Adapter) navigate(page pageNavigation, target string, options scrapekdl.BrowserNavigateOptions) error {
+	a.releaseCleanup()
 
 	if options.UserAgent != "" {
 		if err := page.SetUserAgent(&proto.NetworkSetUserAgentOverride{UserAgent: options.UserAgent}); err != nil {
@@ -189,23 +195,33 @@ func (a *Adapter) Navigate(ctx context.Context, target string, options scrapekdl
 	}
 
 	if options.Session != nil {
-		if cleanup, err := setHeaders(page, options.Session.Headers); err != nil {
+		cleanup, err := setHeaders(page, options.Session.Headers)
+		if err != nil {
 			return err
-		} else {
-			a.cleanup = cleanup
 		}
+		a.cleanup = cleanup
 		if err := setCookies(page, target, options.Session.Cookies); err != nil {
+			a.releaseCleanup()
 			return err
 		}
 	}
 
 	if err := page.Navigate(target); err != nil {
+		a.releaseCleanup()
 		return fmt.Errorf("navigate %q: %w", target, err)
 	}
 	if err := page.WaitLoad(); err != nil {
+		a.releaseCleanup()
 		return fmt.Errorf("wait load: %w", err)
 	}
 	return nil
+}
+
+func (a *Adapter) releaseCleanup() {
+	if a.cleanup != nil {
+		a.cleanup()
+		a.cleanup = nil
+	}
 }
 
 func (a *Adapter) WaitFor(ctx context.Context, selector, state string, timeout time.Duration) error {
@@ -334,8 +350,7 @@ func (a *Adapter) Evaluate(ctx context.Context, source string, options scrapekdl
 		if !ok || el == nil {
 			return nil, fmt.Errorf("evaluate current scope: expected *rod.Element, got %T", options.Scope)
 		}
-		wrapped := `function () { return (` + source + `)(this); }`
-		result, err = el.Context(ctx).Timeout(normalizeTimeout(options.Timeout)).Evaluate(rod.Eval(wrapped).ByPromise())
+		result, err = el.Context(ctx).Timeout(normalizeTimeout(options.Timeout)).Evaluate(rod.Eval(currentScopeSource(source)).ByPromise())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("evaluate JavaScript: %w", err)
@@ -448,7 +463,11 @@ func rodElement(ctx context.Context, value scrapekdl.BrowserElement) (*rod.Eleme
 	return el.Context(ctx), nil
 }
 
-func setHeaders(page *rod.Page, headers http.Header) (func(), error) {
+func currentScopeSource(source string) string {
+	return "function () { return (\n" + source + "\n)(this); }"
+}
+
+func setHeaders(page pageNavigation, headers http.Header) (func(), error) {
 	if len(headers) == 0 {
 		return nil, nil
 	}
@@ -476,7 +495,7 @@ func flattenHeaders(headers http.Header) []string {
 	return flat
 }
 
-func setCookies(page *rod.Page, target string, cookies []*http.Cookie) error {
+func setCookies(page pageNavigation, target string, cookies []*http.Cookie) error {
 	if len(cookies) == 0 {
 		return nil
 	}
@@ -503,16 +522,16 @@ func cookieParams(target string, cookies []*http.Cookie) ([]*proto.NetworkCookie
 		if cookie == nil {
 			continue
 		}
-		cookieURL := targetURL.Scheme + "://" + targetURL.Host
-		if cookie.Path != "" {
-			cookieURL += cookie.Path
-		} else {
-			cookieURL += "/"
+		path := cookie.Path
+		if path == "" {
+			path = "/"
+		} else if !strings.HasPrefix(path, "/") {
+			path = "/" + path
 		}
 		param := &proto.NetworkCookieParam{
 			Name:     cookie.Name,
 			Value:    cookie.Value,
-			URL:      cookieURL,
+			URL:      (&url.URL{Scheme: targetURL.Scheme, Host: targetURL.Host, Path: path}).String(),
 			HTTPOnly: cookie.HttpOnly,
 			Secure:   cookie.Secure,
 		}
@@ -520,7 +539,7 @@ func cookieParams(target string, cookies []*http.Cookie) ([]*proto.NetworkCookie
 			param.Domain = cookie.Domain
 		}
 		if cookie.Path != "" {
-			param.Path = cookie.Path
+			param.Path = path
 		}
 		if !cookie.Expires.IsZero() {
 			param.Expires = proto.TimeSinceEpoch(float64(cookie.Expires.Unix()))
