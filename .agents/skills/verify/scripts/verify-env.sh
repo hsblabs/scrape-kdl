@@ -146,7 +146,7 @@ cmd_launch() {
   if (( build_ts == 1 )); then
     (
       cd "$repo_root"
-      npm run build:typescript >/dev/null
+      bun run build:typescript >/dev/null
     )
   fi
 
@@ -262,10 +262,10 @@ cmd_doctor() {
     local node_ver node_major
     node_ver="$(node --version)"
     node_major="$(printf '%s' "$node_ver" | sed -E 's/^v([0-9]+).*/\1/')"
-    if [[ "$node_major" =~ ^[0-9]+$ ]] && (( node_major >= 22 )); then
+    if [[ "$node_major" =~ ^[0-9]+$ ]] && (( node_major >= 26 )); then
       printf 'ok   node: %s\n' "$node_ver"
     else
-      printf 'fail node: %s (need >= v22)\n' "$node_ver"
+      printf 'fail node: %s (need >= v26)\n' "$node_ver"
       failed=1
     fi
   else
@@ -281,9 +281,10 @@ cmd_doctor() {
   fi
 
   if command -v bun >/dev/null 2>&1; then
-    printf 'ok   bun (optional): %s\n' "$(bun --version)"
+    printf 'ok   bun: %s\n' "$(bun --version)"
   else
-    printf 'info bun (optional): not installed\n'
+    printf 'fail bun: not found\n'
+    failed=1
   fi
 
   local chromium_path=""
@@ -303,7 +304,7 @@ cmd_doctor() {
   if [[ -f "$repo_root/packages/scrape-kdl/dist/index.js" ]]; then
     printf 'ok   typescript dist: packages/scrape-kdl/dist/index.js present\n'
   else
-    printf 'info typescript dist: not built yet (run launch or npm run build:typescript)\n'
+    printf 'info typescript dist: not built yet (run launch or bun run build:typescript)\n'
   fi
 
   if [[ -n "$run_id" ]]; then
@@ -526,8 +527,8 @@ cmd_scope() {
       GOTOOLCHAIN=local go test -v ./cmd/scrape-kdl
       ;;
     ts)
-      npm run build:typescript
-      npm run test:typescript
+      bun run build:typescript
+      bun run test:typescript
       ;;
     conformance)
       ./scripts/check-conformance.sh

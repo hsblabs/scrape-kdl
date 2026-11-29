@@ -3,7 +3,7 @@
 | Area | Minimum | CI target |
 |---|---:|---:|
 | Go | 1.26 | 1.26.x |
-| Node.js | 22 | 22.x (minimum compatibility gate) |
+| Node.js | 26 | 26.x (minimum compatibility gate) |
 | Bun (core TypeScript package) | 1.3 | 1.3.x (smoke-tested) |
 | TypeScript package format | ESM-only | npm pack and clean Node.js consumer |
 | TypeScript HTML parser | parse5 8.0.1 | 8.0.1 |

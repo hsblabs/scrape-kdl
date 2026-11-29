@@ -85,7 +85,7 @@ For more data, refer to [Playwright Adapter](../npm/playwright.md).
 bun add @hsblabs/scrape-kdl@1.0.4
 ```
 
-Bun 1.3 or later supports the core package. The tests of the Playwright adapter use Node.js 22 or later.
+Bun 1.3 or later supports the core package. The tests of the Playwright adapter use Node.js 26 or later.
 
 ## Next step
 

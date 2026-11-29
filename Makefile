@@ -33,28 +33,28 @@ examples-go:
 	GOTOOLCHAIN=local go run ./cmd/check-examples
 
 examples-typescript:
-	npm run examples:typescript
+	bun run examples:typescript
 
 ir-contract:
 	GOTOOLCHAIN=local go test ./internal/canonicaljson ./internal/ir ./scripts -run 'Test(Canonical|IR)'
 
 builtin-contract:
 	GOTOOLCHAIN=local go test ./internal/builtincontract
-	npm run build:typescript
+	bun run build:typescript
 	node scripts/check-builtin-contract.mjs
 
 api-contract:
 	GOTOOLCHAIN=local go test ./testdata/api-consumers/go
 	GOTOOLCHAIN=local go test ./scripts -run TestGoPublicSignatures
-	npm run build:typescript
+	bun run build:typescript
 	node scripts/check-typescript-api.mjs
-	npm run typecheck:api
+	bun run typecheck:api
 
 package-go:
 	./scripts/check-go-package.sh
 
 performance:
-	npm run build:typescript
+	bun run build:typescript
 	node ./scripts/check-performance.mjs
 
 support-matrix:
@@ -64,10 +64,10 @@ support-matrix-target:
 	node ./scripts/check-support-matrix.mjs --target "$${TARGET:?set TARGET=linux/amd64}"
 
 typescript-contract:
-	npm run test:typescript-contract
+	bun run test:typescript-contract
 
 typescript-package:
-	npm run verify:typescript
+	bun run verify:typescript
 
 conformance-coverage:
 	GOTOOLCHAIN=local go test ./scripts -run TestConformanceCoverage
@@ -78,8 +78,8 @@ conformance:
 html-differential:
 	GOTOOLCHAIN=local go test ./internal/dom -run TestPinnedHTMLCompatibilityManifest
 	GOTOOLCHAIN=local go test ./internal/executor -run TestCharsetCompatibilityManifest
-	npm run build:typescript
-	node --test packages/scrape-kdl/test/html-compatibility.test.mjs packages/scrape-kdl/test/charset-compatibility.test.mjs
+	bun run build:typescript
+	bun test ./packages/scrape-kdl/test/html-compatibility.test.mjs ./packages/scrape-kdl/test/charset-compatibility.test.mjs
 
 release-matrix:
 	node ./scripts/check-release-matrix.mjs
@@ -87,8 +87,8 @@ release-matrix:
 hardening:
 	GOTOOLCHAIN=local go test ./internal/executor ./internal/compiler ./internal/ir
 	GOTOOLCHAIN=local go test -race ./internal/executor ./internal/compiler
-	npm run build:typescript
-	node --test packages/scrape-kdl/test/runtime.test.mjs packages/scrape-kdl/test/browser-runtime.test.mjs
+	bun run build:typescript
+	bun test ./packages/scrape-kdl/test/runtime.test.mjs ./packages/scrape-kdl/test/browser-runtime.test.mjs
 	GOTOOLCHAIN=local go test ./internal/kdl -run=^$$ -fuzz=FuzzParseNeverPanics -fuzztime=2s
 	GOTOOLCHAIN=local go test ./internal/dom -run=^$$ -fuzz=FuzzParseSelectorNeverPanics -fuzztime=2s
 	GOTOOLCHAIN=local go test ./internal/dom -run=^$$ -fuzz=FuzzParseHTMLNeverPanics -fuzztime=2s
@@ -109,8 +109,8 @@ test-rod-e2e:
 	./scripts/verify-rod.sh --e2e
 
 test-playwright-e2e:
-	npm run build:typescript
-	npm run test:e2e --workspace @hsblabs/scrape-kdl-playwright
+	bun run build:typescript
+	bun run --filter @hsblabs/scrape-kdl-playwright test:e2e
 
 verify: format-check module-check golden diagnostics examples ir-contract builtin-contract api-contract typescript-package conformance-coverage conformance vet test race build validate-example extract-example test-rod-contract release-plan release-publish-contract
 
@@ -120,7 +120,7 @@ release-plan:
 
 release-publish-contract:
 	bash -n scripts/publish-npm-release.sh scripts/publish-github-release.sh
-	node --test scripts/npm-archive-integrity.test.mjs
+	bun test ./scripts/npm-archive-integrity.test.mjs
 
 release-check:
 	./scripts/verify-release.sh

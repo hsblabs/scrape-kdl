@@ -14,7 +14,7 @@ Run the local compatibility gates with:
 
 ```bash
 GOTOOLCHAIN=local go test ./internal/dom -run TestPinnedHTMLCompatibilityManifest
-npm run test:typescript
+bun run test:typescript
 make html-differential
 make test-playwright-e2e
 ```

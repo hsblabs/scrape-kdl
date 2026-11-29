@@ -63,9 +63,9 @@ depends on the core module but the core module never imports a browser library.
 npm install @hsblabs/scrape-kdl@1.2.0 @hsblabs/scrape-kdl-playwright@1.2.0
 ```
 
-The core package is ESM-only and supports Node.js 22 or later and Bun 1.3 or
+The core package is ESM-only and supports Node.js 26 or later and Bun 1.3 or
 later. The Playwright package is a separate adapter and is validated on
-Node.js 22 or later.
+Node.js 26 or later.
 
 ## Quick start
 
@@ -259,7 +259,7 @@ and IR identifiers `2026-07-15`.
 ## Development
 
 ```bash
-npm ci
+bun install --frozen-lockfile
 make verify
 make test-rod
 ```
@@ -273,7 +273,7 @@ make test-rod-e2e
 Run the TypeScript clean-consumer and package checks with:
 
 ```bash
-npm run verify:typescript
+bun run verify:typescript
 ```
 
 Before a release, run:

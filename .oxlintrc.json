@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "rules": {
+    "no-console": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": ["error", { "ts-ignore": true, "ts-nocheck": true }]
+  },
+  "overrides": [
+    {
+      // evaluate-js runs trusted spec source inside the browser page by design (docs/security-model.md).
+      "files": ["packages/scrape-kdl-playwright/src/index.ts"],
+      "rules": { "no-eval": "off" }
+    }
+  ]
+}

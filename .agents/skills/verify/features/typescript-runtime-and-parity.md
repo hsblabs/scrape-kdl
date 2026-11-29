@@ -13,7 +13,7 @@ TypeScript runtime and parity let a user compile and execute Scraping KDL extrac
 ## How to get to it (user POV)
 
 - Import `compile`, `validate`, or `ExecutionError` from `@hsblabs/scrape-kdl` (built locally at `packages/scrape-kdl/dist/index.js`) and call `program.extractSnapshot(html)` or `program.extract(inputs)`.
-- Run `npm run verify:typescript` or `./scripts/check-conformance.sh`.
+- Run `bun run verify:typescript` or `./scripts/check-conformance.sh`.
 
 ## Driving it with verify-env.sh
 
@@ -45,10 +45,10 @@ Exit code is `0` and `stdout.txt` matches `fixtures/expected-output/basic-http.j
 
 - **Run TypeScript unit tests.** Run `.agents/skills/verify/scripts/verify-env.sh capture --run-id "$RUN_ID" --feature typescript-runtime-and-parity --step ts-tests -- .agents/skills/verify/scripts/verify-env.sh scope ts`. Exit code is `0` and all Node test suites pass.
 - **Run Go and TypeScript conformance comparison.** Run `.agents/skills/verify/scripts/verify-env.sh capture --run-id "$RUN_ID" --feature typescript-runtime-and-parity --step conformance -- .agents/skills/verify/scripts/verify-env.sh scope conformance`. Exit code is `0` and the comparator reports zero mismatches between Go and TypeScript.
-- **Run full TypeScript package gate.** When package exports, build output, or dependencies changed, run `.agents/skills/verify/scripts/verify-env.sh capture --run-id "$RUN_ID" --feature typescript-runtime-and-parity --step ts-package -- npm run verify:typescript`. Exit code is `0`, proving typecheck, Prettier check, lint, tests, coverage thresholds, and clean-consumer tarball installation.
+- **Run full TypeScript package gate.** When package exports, build output, or dependencies changed, run `.agents/skills/verify/scripts/verify-env.sh capture --run-id "$RUN_ID" --feature typescript-runtime-and-parity --step ts-package -- bun run verify:typescript`. Exit code is `0`, proving typecheck, Prettier check, lint, tests, coverage thresholds, and clean-consumer tarball installation.
 
 ## Gotchas
 
-- `packages/scrape-kdl/dist/` is gitignored and only updates when `npm run build:typescript` runs. After editing `packages/*/src/*.ts`, rebuild before running Node scripts or conformance checks.
+- `packages/scrape-kdl/dist/` is gitignored and only updates when `bun run build:typescript` runs. After editing `packages/*/src/*.ts`, rebuild before running Node scripts or conformance checks.
 - The packages are ESM-only. Pass `--input-type=module` when running inline `node -e` probes.
-- If `bun` is installed on the host and you test Bun compatibility, record it as a separate step; Node.js results do not prove Bun behavior.
+- `bun run test:typescript` runs the unit tests under the Bun runtime and `bun run coverage:typescript` runs them under Node.js. Record each runtime as a separate step; results on one runtime do not prove the other.

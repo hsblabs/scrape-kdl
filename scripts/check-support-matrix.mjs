@@ -15,11 +15,11 @@ const compatibility = await readFile(join(root, "docs/compatibility.md"), "utf8"
 
 assert.equal(matrix.schemaVersion, "2026-07-15");
 assert.equal(matrix.minimums.go, "1.26");
-assert.equal(matrix.minimums.node, "22");
+assert.equal(matrix.minimums.node, "26");
 assert.equal(matrix.minimums.bun, "1.3");
-assert.equal(packageJSON.engines.node, ">=22");
+assert.equal(packageJSON.engines.node, ">=26");
 assert.equal(packageJSON.engines.bun, ">=1.3");
-assert.equal(corePackageJSON.engines.node, ">=22");
+assert.equal(corePackageJSON.engines.node, ">=26");
 assert.equal(corePackageJSON.engines.bun, ">=1.3");
 assert.match(goMod, /^go 1\.26$/mu);
 assert.deepEqual(matrix.outOfScope, ["windows"]);

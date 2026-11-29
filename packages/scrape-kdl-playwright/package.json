@@ -6,7 +6,7 @@
   "license": "Apache-2.0",
   "sideEffects": false,
   "engines": {
-    "node": ">=22"
+    "node": ">=26"
   },
   "files": [
     "dist/",
@@ -23,7 +23,7 @@
   },
   "scripts": {
     "build": "tsc --project tsconfig.json",
-    "typecheck": "tsc --project tsconfig.json --noEmit",
+    "typecheck": "bun check --project tsconfig.json",
     "test:e2e": "node --test --test-force-exit test/e2e.test.mjs"
   },
   "repository": {

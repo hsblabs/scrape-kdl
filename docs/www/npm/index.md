@@ -9,7 +9,7 @@ hsblabs:
     order: 40
 ---
 
-The package `@hsblabs/scrape-kdl` gives you the compiler, the diagnostics, the IR, the HTTP runtime, the offline snapshot runtime, and the types of the browser adapter. It supports Node.js 22 or later and Bun 1.3 or later. It supports only ESM.
+The package `@hsblabs/scrape-kdl` gives you the compiler, the diagnostics, the IR, the HTTP runtime, the offline snapshot runtime, and the types of the browser adapter. It supports Node.js 26 or later and Bun 1.3 or later. It supports only ESM.
 
 ```bash
 npm install @hsblabs/scrape-kdl@1.0.4
@@ -102,7 +102,7 @@ Bun 1.3 or later supports the core package:
 bun add @hsblabs/scrape-kdl@1.0.4
 ```
 
-The tests of the Playwright adapter use Node.js 22 or later.
+The tests of the Playwright adapter use Node.js 26 or later.
 
 ## Next step
 

@@ -62,8 +62,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "26.x"
-          cache: npm
-      - run: npm ci
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bun install --frozen-lockfile
       - run: ./node_modules/.bin/playwright install --with-deps chromium
       - name: Verify release plan
         run: make check-public-release-plan VERSION="$RELEASE_TAG" REVISION="$GITHUB_SHA"

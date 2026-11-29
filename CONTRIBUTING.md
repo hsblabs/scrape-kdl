@@ -5,24 +5,24 @@ Contributions are accepted through GitHub issues and pull requests.
 ## Development requirements
 
 - Go 1.26 or later
-- Node.js 22 or later and npm for TypeScript contract checks
+- Node.js 26 or later and Bun 1.4.4 for TypeScript contract checks
 - GNU Make or compatible shell commands
 - Chromium only for go-rod E2E tests
 
 Run the offline verification suite before opening a pull request:
 
 ```bash
-npm ci
+bun install --frozen-lockfile
 make verify
 ```
 
 TypeScript package changes can run the complete focused gate directly:
 
 ```bash
-npm run verify:typescript
+bun run verify:typescript
 ```
 
-This gate typechecks and lints source, runs tests and coverage thresholds, inspects the packed file set, and installs the tarball into a clean Node.js consumer. Do not commit generated `dist/` files or packed archives.
+This gate typechecks with `bun check`, checks formatting with `bun fmt`, lints with oxlint, runs `bun test`, runs the coverage thresholds under `node --test`, inspects the packed file set, and installs the tarball into a clean Node.js consumer. Do not commit generated `dist/` files or packed archives.
 
 When network access and Chromium are available, also run:
 

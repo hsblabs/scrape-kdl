@@ -98,7 +98,7 @@ bun add @hsblabs/scrape-kdl@1.0.4
 ```
 
 Bun 1.3 以降がコアパッケージをサポートする。
-Playwright アダプタのテストは Node.js 22 以降を使う。
+Playwright アダプタのテストは Node.js 26 以降を使う。
 
 ## 次に読むもの
 

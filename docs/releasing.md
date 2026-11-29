@@ -6,10 +6,10 @@ Current progress and the remaining visibility-dependent checks are tracked in `d
 
 ## Private rehearsal
 
-From a clean checkout with the pinned Go and Node.js toolchains and Chromium available:
+From a clean checkout with the pinned Go, Node.js, and Bun toolchains and Chromium available:
 
 ```bash
-npm ci
+bun install --frozen-lockfile
 make release-gate
 make release-dist VERSION=v1.0.0-rc.1 OUT=dist
 ```

@@ -25,7 +25,7 @@ eval "$(.agents/skills/verify/scripts/verify-env.sh launch --run-id verify-$(dat
 
 Options:
 
-- Pass `--no-ts` when verifying Go-only changes and skipping `npm run build:typescript`.
+- Pass `--no-ts` when verifying Go-only changes and skipping `bun run build:typescript`.
 - Pass `--no-server` when verifying offline commands (`validate`, `compile`, `extract --html`, `version`).
 - Pass `--evidence-dir PATH` to store proof outside `/tmp/scrape-kdl-verify-evidence-<RUN_ID>`.
 
@@ -39,7 +39,7 @@ Run the read-only health check before driving features or whenever output looks 
 .agents/skills/verify/scripts/verify-env.sh doctor --run-id "$RUN_ID"
 ```
 
-You can also run `doctor` without `--run-id` to inspect only the host toolchain (`go >= 1.26`, `node >= 22`, `npm`, optional `bun`, Chromium path, release-clean `adapters/rod/go.mod`, and `packages/scrape-kdl/dist`).
+You can also run `doctor` without `--run-id` to inspect only the host toolchain (`go >= 1.26`, `node >= 26`, `npm`, `bun`, Chromium path, release-clean `adapters/rod/go.mod`, and `packages/scrape-kdl/dist`).
 
 With `--run-id`, `doctor` verifies that `$BIN version --json` exits `0`, matches the current git `HEAD`, owns the running fixture server PID, receives a matching PID from `GET $SERVER_URL/health`, and sees an existing `$EVIDENCE_DIR`. Stop and re-launch if any check prints `fail`.
 

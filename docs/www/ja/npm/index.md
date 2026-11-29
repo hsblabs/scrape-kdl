@@ -10,7 +10,7 @@ hsblabs:
 ---
 
 `@hsblabs/scrape-kdl` パッケージは、コンパイラ、診断、IR、HTTP ランタイム、オフラインスナップショットのランタイム、ブラウザアダプタの型を提供する。
-対応は Node.js 22 以降と Bun 1.3 以降である。
+対応は Node.js 26 以降と Bun 1.3 以降である。
 ESM のみに対応する。
 
 ```bash
@@ -120,7 +120,7 @@ Bun 1.3 以降がコアパッケージに対応している。
 bun add @hsblabs/scrape-kdl@1.0.4
 ```
 
-Playwright アダプタのテストは Node.js 22 以降を使う。
+Playwright アダプタのテストは Node.js 26 以降を使う。
 
 ## 次に読むもの
 

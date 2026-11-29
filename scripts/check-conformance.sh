@@ -6,7 +6,7 @@ cd "$root"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 
-npm run build:typescript >/dev/null
+bun run build:typescript >/dev/null
 node scripts/compare-conformance.test.mjs
 GOTOOLCHAIN=local go run ./cmd/conformance-runner \
   --manifest conformance/manifest.json \

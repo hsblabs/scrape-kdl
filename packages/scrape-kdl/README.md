@@ -4,7 +4,7 @@ Declarative HTML extraction for Node.js and Bun. Write an extractor in KDL,
 compile it into a validated program, then run it over HTTP, over a saved HTML
 snapshot, or through a browser adapter.
 
-- ESM-only. Node.js 22+ / Bun 1.3+.
+- ESM-only. Node.js 26+ / Bun 1.3+.
 - Nothing hits the network until compilation succeeds.
 - Deterministic diagnostics and Validated IR (`2026-07-15`), shared with the Go implementation.
 

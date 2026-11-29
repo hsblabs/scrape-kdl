@@ -9,7 +9,7 @@ The reviewed observations and thresholds are stored in `performance/baselines.js
 Measure without enforcing the checked-in threshold:
 
 ```bash
-npm run build:typescript
+bun run build:typescript
 node scripts/check-performance.mjs --measure
 ```
 
