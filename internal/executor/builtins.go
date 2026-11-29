@@ -19,11 +19,77 @@ func isKnownBuiltinRuntime(name string) bool {
 	return ok
 }
 
-func applyBuiltinRuntime(name string, input any, call ir.TransformCall) (any, error) {
-	arguments := make(map[string]json.RawMessage, len(call.NamedArguments))
+// builtinArguments is one built-in call.
+// rawNamed is set while the call still carries IR JSON.
+// A nil rawNamed means named and positional are already decoded.
+type builtinArguments struct {
+	named      map[string]any
+	positional []any
+	regex      *regexp.Regexp
+	rawNamed   map[string]json.RawMessage
+	rawPos     []json.RawMessage
+}
+
+func argumentsFromCall(call ir.TransformCall) builtinArguments {
+	rawNamed := make(map[string]json.RawMessage, len(call.NamedArguments))
 	for _, argument := range call.NamedArguments {
-		arguments[argument.Name] = argument.Value
+		rawNamed[argument.Name] = argument.Value
 	}
+	return builtinArguments{rawNamed: rawNamed, rawPos: call.PositionalArguments}
+}
+
+func (arguments builtinArguments) lookup(name string) (any, bool, error) {
+	if arguments.rawNamed == nil {
+		value, ok := arguments.named[name]
+		return value, ok, nil
+	}
+	raw, ok := arguments.rawNamed[name]
+	if !ok {
+		return nil, false, nil
+	}
+	value, err := decodeJSON(raw)
+	return value, true, err
+}
+
+func (arguments builtinArguments) positionalValues() ([]any, error) {
+	if arguments.rawNamed == nil {
+		return arguments.positional, nil
+	}
+	values := make([]any, len(arguments.rawPos))
+	for index, raw := range arguments.rawPos {
+		value, err := decodeJSON(raw)
+		if err != nil {
+			return nil, err
+		}
+		values[index] = value
+	}
+	return values, nil
+}
+
+func (arguments builtinArguments) regexp() (*regexp.Regexp, error) {
+	if arguments.regex != nil {
+		return arguments.regex, nil
+	}
+	return compileRuntimeRegex(arguments)
+}
+
+func bindPreparedRegex(name string, arguments *builtinArguments) error {
+	switch name {
+	case "regex-replace", "regex-capture", "assert-matches":
+		compiled, err := compileRuntimeRegex(*arguments)
+		if err != nil {
+			return err
+		}
+		arguments.regex = compiled
+	}
+	return nil
+}
+
+func applyBuiltinRuntime(name string, input any, call ir.TransformCall) (any, error) {
+	return applyDecodedBuiltin(name, input, call, argumentsFromCall(call))
+}
+
+func applyDecodedBuiltin(name string, input any, call ir.TransformCall, arguments builtinArguments) (any, error) {
 	switch name {
 	case "trim":
 		value, err := requireString(input)
@@ -87,9 +153,12 @@ func applyBuiltinRuntime(name string, input any, call ir.TransformCall) (any, er
 		if input != nil {
 			return input, nil
 		}
-		value, ok, err := namedArgument(arguments, "value")
+		value, ok, err := arguments.lookup("value")
 		if err != nil || !ok {
 			return nil, argumentError("coalesce requires value", err)
+		}
+		if arguments.rawNamed == nil {
+			value = cloneJSONValue(value)
 		}
 		normalized, compatible := normalizeJSONResult(value, call.Output)
 		if !compatible {
@@ -107,7 +176,7 @@ func applyBuiltinRuntime(name string, input any, call ir.TransformCall) (any, er
 	case "assert-matches":
 		return builtinAssertMatches(input, arguments)
 	case "assert-enum":
-		return builtinAssertEnum(input, call.PositionalArguments)
+		return builtinAssertEnum(input, arguments)
 	case "assert-min":
 		return builtinAssertBound(input, arguments, true)
 	case "assert-max":
@@ -125,8 +194,8 @@ func requireString(input any) (string, error) {
 	return value, nil
 }
 
-func requiredStringArgument(arguments map[string]json.RawMessage, name string) (string, error) {
-	value, ok, err := namedArgument(arguments, name)
+func requiredStringArgument(arguments builtinArguments, name string) (string, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil {
 		return "", err
 	}
@@ -137,8 +206,8 @@ func requiredStringArgument(arguments map[string]json.RawMessage, name string) (
 	return stringValue, nil
 }
 
-func requiredIntArgument(arguments map[string]json.RawMessage, name string) (int, error) {
-	value, ok, err := namedArgument(arguments, name)
+func requiredIntArgument(arguments builtinArguments, name string) (int, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil {
 		return 0, err
 	}
@@ -152,8 +221,8 @@ func requiredIntArgument(arguments map[string]json.RawMessage, name string) (int
 	return parsed, nil
 }
 
-func optionalIntArgument(arguments map[string]json.RawMessage, name string, fallback int) (int, error) {
-	value, ok, err := namedArgument(arguments, name)
+func optionalIntArgument(arguments builtinArguments, name string, fallback int) (int, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil || !ok {
 		return fallback, err
 	}
@@ -164,8 +233,8 @@ func optionalIntArgument(arguments map[string]json.RawMessage, name string, fall
 	return parsed, nil
 }
 
-func optionalNonNegativeIntArgument(arguments map[string]json.RawMessage, name string, fallback int) (int, error) {
-	value, ok, err := namedArgument(arguments, name)
+func optionalNonNegativeIntArgument(arguments builtinArguments, name string, fallback int) (int, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil || !ok {
 		return fallback, err
 	}
@@ -179,8 +248,8 @@ func optionalNonNegativeIntArgument(arguments map[string]json.RawMessage, name s
 	return parsed, nil
 }
 
-func optionalBoolArgument(arguments map[string]json.RawMessage, name string, fallback bool) (bool, error) {
-	value, ok, err := namedArgument(arguments, name)
+func optionalBoolArgument(arguments builtinArguments, name string, fallback bool) (bool, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil || !ok {
 		return fallback, err
 	}
@@ -191,8 +260,8 @@ func optionalBoolArgument(arguments map[string]json.RawMessage, name string, fal
 	return parsed, nil
 }
 
-func optionalStringArgument(arguments map[string]json.RawMessage, name, fallback string) (string, error) {
-	value, ok, err := namedArgument(arguments, name)
+func optionalStringArgument(arguments builtinArguments, name, fallback string) (string, error) {
+	value, ok, err := arguments.lookup(name)
 	if err != nil || !ok {
 		return fallback, err
 	}
@@ -222,7 +291,7 @@ func literalInt(value any) (int, error) {
 	}
 }
 
-func builtinReplace(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinReplace(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -242,13 +311,13 @@ func builtinReplace(input any, arguments map[string]json.RawMessage) (any, error
 	return strings.Replace(value, oldValue, newValue, count), nil
 }
 
-func compileRuntimeRegex(arguments map[string]json.RawMessage) (*regexp.Regexp, error) {
+func compileRuntimeRegex(arguments builtinArguments) (*regexp.Regexp, error) {
 	pattern, err := requiredStringArgument(arguments, "pattern")
 	if err != nil {
 		return nil, err
 	}
 	flags := ""
-	if value, ok, err := namedArgument(arguments, "flags"); err != nil {
+	if value, ok, err := arguments.lookup("flags"); err != nil {
 		return nil, err
 	} else if ok {
 		var typeOK bool
@@ -280,12 +349,12 @@ func compileRuntimeRegex(arguments map[string]json.RawMessage) (*regexp.Regexp, 
 	return compiled, nil
 }
 
-func builtinRegexReplace(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinRegexReplace(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileRuntimeRegex(arguments)
+	compiled, err := arguments.regexp()
 	if err != nil {
 		return nil, err
 	}
@@ -318,12 +387,12 @@ func builtinRegexReplace(input any, arguments map[string]json.RawMessage) (any, 
 	return builder.String(), nil
 }
 
-func builtinRegexCapture(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinRegexCapture(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileRuntimeRegex(arguments)
+	compiled, err := arguments.regexp()
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +413,7 @@ func builtinRegexCapture(input any, arguments map[string]json.RawMessage) (any, 
 	return value[indexes[group*2]:indexes[group*2+1]], nil
 }
 
-func builtinSubstring(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinSubstring(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -379,7 +448,7 @@ func normalizeIndex(index, length int) int {
 	return index
 }
 
-func builtinSplit(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinSplit(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -413,7 +482,7 @@ func builtinSplit(input any, arguments map[string]json.RawMessage) (any, error) 
 	return parts, nil
 }
 
-func builtinJoin(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinJoin(input any, arguments builtinArguments) (any, error) {
 	separator, err := requiredStringArgument(arguments, "separator")
 	if err != nil {
 		return nil, err
@@ -436,7 +505,7 @@ func builtinJoin(input any, arguments map[string]json.RawMessage) (any, error) {
 	}
 }
 
-func builtinParseInt(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinParseInt(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -492,7 +561,7 @@ func builtinParseInt(input any, arguments map[string]json.RawMessage) (any, erro
 	return nil, fmt.Errorf("unsupported integer target %q", as)
 }
 
-func builtinParseFloat(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinParseFloat(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -520,7 +589,7 @@ func builtinParseFloat(input any, arguments map[string]json.RawMessage) (any, er
 	return parsed, nil
 }
 
-func builtinParseBool(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinParseBool(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -595,7 +664,7 @@ func builtinToString(input any) (any, error) {
 	}
 }
 
-func builtinURLResolve(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinURLResolve(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -615,7 +684,7 @@ func builtinURLResolve(input any, arguments map[string]json.RawMessage) (any, er
 	return base.ResolveReference(reference).String(), nil
 }
 
-func builtinURLQuery(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinURLQuery(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -662,7 +731,7 @@ func builtinURLPath(input any) (any, error) {
 	return path, nil
 }
 
-func builtinPathSegment(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinPathSegment(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
@@ -700,12 +769,12 @@ func builtinPathSegment(input any, arguments map[string]json.RawMessage) (any, e
 	return segments[index], nil
 }
 
-func builtinAssertMatches(input any, arguments map[string]json.RawMessage) (any, error) {
+func builtinAssertMatches(input any, arguments builtinArguments) (any, error) {
 	value, err := requireString(input)
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileRuntimeRegex(arguments)
+	compiled, err := arguments.regexp()
 	if err != nil {
 		return nil, err
 	}
@@ -715,12 +784,12 @@ func builtinAssertMatches(input any, arguments map[string]json.RawMessage) (any,
 	return input, nil
 }
 
-func builtinAssertEnum(input any, rawValues []json.RawMessage) (any, error) {
-	for _, raw := range rawValues {
-		value, err := decodeJSON(raw)
-		if err != nil {
-			return nil, err
-		}
+func builtinAssertEnum(input any, arguments builtinArguments) (any, error) {
+	values, err := arguments.positionalValues()
+	if err != nil {
+		return nil, err
+	}
+	for _, value := range values {
 		if equalScalar(input, value) {
 			return input, nil
 		}
@@ -728,8 +797,27 @@ func builtinAssertEnum(input any, rawValues []json.RawMessage) (any, error) {
 	return nil, fmt.Errorf("value is outside the allowed enum")
 }
 
-func builtinAssertBound(input any, arguments map[string]json.RawMessage, minimum bool) (any, error) {
-	bound, ok, err := namedArgument(arguments, "value")
+func cloneJSONValue(value any) any {
+	switch typed := value.(type) {
+	case []any:
+		cloned := make([]any, len(typed))
+		for index, item := range typed {
+			cloned[index] = cloneJSONValue(item)
+		}
+		return cloned
+	case map[string]any:
+		cloned := make(map[string]any, len(typed))
+		for key, item := range typed {
+			cloned[key] = cloneJSONValue(item)
+		}
+		return cloned
+	default:
+		return value
+	}
+}
+
+func builtinAssertBound(input any, arguments builtinArguments, minimum bool) (any, error) {
+	bound, ok, err := arguments.lookup("value")
 	if err != nil || !ok {
 		return nil, argumentError("numeric bound is required", err)
 	}

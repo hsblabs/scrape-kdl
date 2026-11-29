@@ -19,12 +19,17 @@ type Prepared struct {
 }
 
 // Prepare validates static runtime contracts and compiles reusable selectors.
+// It also decodes built-in arguments and match arms, and compiles regex patterns.
 // Dynamic options such as external transforms, sessions, policies, and
 // cancellation remain extraction-local.
 func Prepare(extractor *ir.Extractor) (*Prepared, error) {
 	if extractor == nil {
 		return nil, &ExecutionError{Code: "E_IR_INVALID", Message: "extractor IR is nil"}
 	}
+	// The header copy gives this Prepared its own plan key.
+	// Slices and maps inside the extractor stay shared with the caller.
+	copied := *extractor
+	extractor = &copied
 	if err := preflightExtractorStructure(extractor); err != nil {
 		return nil, err
 	}
@@ -39,6 +44,7 @@ func Prepare(extractor *ir.Extractor) (*Prepared, error) {
 	prepared.snapshotError = snapshotCompatibilityError(extractor)
 	prepared.postBindingError = transforms.preflightStaticAfterBindings()
 	if prepared.postBindingError == nil {
+		publishStaticPlan(extractor, transforms.local)
 		prepared.postBindingError = preflightOutputStructure(extractor.Output)
 	}
 	if prepared.postBindingError != nil {

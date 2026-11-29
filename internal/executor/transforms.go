@@ -1,10 +1,15 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	goruntime "runtime"
+	"strconv"
+	"sync"
+	"unsafe"
 
 	"github.com/hsblabs/scrape-kdl/internal/builtincontract"
 	"github.com/hsblabs/scrape-kdl/internal/ir"
@@ -20,6 +25,120 @@ type transformRuntime struct {
 	callStack     map[string]bool
 	duplicateID   string
 	hasDuplicate  bool
+	local         *staticPlan
+	shared        *staticPlan
+}
+
+// staticPlan is the decoded built-in arguments, compiled regexes, and match
+// arms for one extractor. Prepare publishes it. Later executions only read it.
+type staticPlan struct {
+	calls   map[*ir.TransformCall][]*builtinArguments
+	matches map[string]preparedMatch
+}
+
+type preparedMatch struct {
+	cases    []preparedMatchCase
+	fallback any
+}
+
+type preparedMatchCase struct {
+	when any
+	then any
+}
+
+func newStaticPlan() *staticPlan {
+	return &staticPlan{
+		calls:   map[*ir.TransformCall][]*builtinArguments{},
+		matches: map[string]preparedMatch{},
+	}
+}
+
+var staticPlans sync.Map
+
+type publishedPlan struct {
+	key  uintptr
+	plan *staticPlan
+}
+
+func publishStaticPlan(extractor *ir.Extractor, plan *staticPlan) {
+	if extractor == nil || plan == nil {
+		return
+	}
+	key := uintptr(unsafe.Pointer(extractor))
+	staticPlans.Store(key, plan)
+	goruntime.AddCleanup(extractor, cleanupStaticPlan, publishedPlan{key: key, plan: plan})
+}
+
+func cleanupStaticPlan(published publishedPlan) {
+	staticPlans.CompareAndDelete(published.key, published.plan)
+}
+
+func loadStaticPlan(extractor *ir.Extractor) *staticPlan {
+	if extractor == nil {
+		return nil
+	}
+	value, ok := staticPlans.Load(uintptr(unsafe.Pointer(extractor)))
+	if !ok {
+		return nil
+	}
+	plan, _ := value.(*staticPlan)
+	return plan
+}
+
+func callSliceKey(calls []ir.TransformCall) *ir.TransformCall {
+	if len(calls) == 0 {
+		return nil
+	}
+	return &calls[0]
+}
+
+func (runtime *transformRuntime) planForWrite() *staticPlan {
+	if runtime.local == nil {
+		runtime.local = newStaticPlan()
+	}
+	return runtime.local
+}
+
+func (runtime *transformRuntime) rememberCalls(calls []ir.TransformCall, decoded []*builtinArguments) {
+	key := callSliceKey(calls)
+	if key == nil {
+		return
+	}
+	runtime.planForWrite().calls[key] = decoded
+}
+
+func (runtime *transformRuntime) rememberMatch(symbolID string, match preparedMatch) {
+	runtime.planForWrite().matches[symbolID] = match
+}
+
+func (runtime *transformRuntime) preparedArguments(calls []ir.TransformCall, index int) (builtinArguments, bool) {
+	key := callSliceKey(calls)
+	if key == nil {
+		return builtinArguments{}, false
+	}
+	for _, plan := range []*staticPlan{runtime.local, runtime.shared} {
+		if plan == nil {
+			continue
+		}
+		decoded := plan.calls[key]
+		if index < len(decoded) && decoded[index] != nil {
+			return *decoded[index], true
+		}
+	}
+	return builtinArguments{}, false
+}
+
+func (runtime *transformRuntime) preparedMatch(symbolID string) (preparedMatch, bool) {
+	for _, plan := range []*staticPlan{runtime.local, runtime.shared} {
+		if plan == nil {
+			continue
+		}
+		match, ok := plan.matches[symbolID]
+		if ok {
+			return match, true
+		}
+	}
+	return preparedMatch{}, false
 }
 
 func newTransformRuntime(ctx context.Context, extractor *ir.Extractor, external map[string]ExternalTransform) *transformRuntime {
@@ -44,7 +163,11 @@ func newTransformRuntime(ctx context.Context, extractor *ir.Extractor, external 
 			externalDecls = append(externalDecls, typed)
 		}
 	}
-	return &transformRuntime{extractor: extractor, ctx: ctx, declared: declared, externalDecls: externalDecls, external: external, callStack: map[string]bool{}, duplicateID: duplicateID, hasDuplicate: runtimeDuplicateSet}
+	return &transformRuntime{
+		extractor: extractor, ctx: ctx, declared: declared, externalDecls: externalDecls, external: external,
+		callStack: map[string]bool{}, duplicateID: duplicateID, hasDuplicate: runtimeDuplicateSet,
+		shared: loadStaticPlan(extractor),
+	}
 }
 
 func (runtime *transformRuntime) preflight() error {
@@ -102,7 +225,7 @@ func (runtime *transformRuntime) preflightStaticAfterBindings() error {
 			if err := preflightTransformTypes(typed.Input, typed.Output, typed.Name); err != nil {
 				return err
 			}
-			if err := preflightMatchTransform(typed); err != nil {
+			if err := runtime.preflightMatchTransform(typed); err != nil {
 				return err
 			}
 		case ir.ExternalTransform:
@@ -133,7 +256,7 @@ func preflightTransformTypes(input, output typesys.Type, path string) error {
 	return nil
 }
 
-func preflightMatchTransform(match ir.MatchTransform) error {
+func (runtime *transformRuntime) preflightMatchTransform(match ir.MatchTransform) error {
 	if !typesys.IsScalar(match.Input) || !typesys.IsScalar(match.Output) {
 		return &ExecutionError{Code: "E_IR_INVALID", Message: "match transform input and output must be scalar or nullable scalar", Path: match.Name}
 	}
@@ -150,6 +273,7 @@ func preflightMatchTransform(match ir.MatchTransform) error {
 		}
 		return normalized, nil
 	}
+	prepared := preparedMatch{cases: make([]preparedMatchCase, 0, len(match.Cases))}
 	seen := make([]any, 0, len(match.Cases))
 	for index, item := range match.Cases {
 		when, err := validate(item.When, match.Input, fmt.Sprintf("match case %d input", index))
@@ -162,12 +286,19 @@ func preflightMatchTransform(match ir.MatchTransform) error {
 			}
 		}
 		seen = append(seen, when)
-		if _, err := validate(item.Then, match.Output, fmt.Sprintf("match case %d result", index)); err != nil {
+		then, err := validate(item.Then, match.Output, fmt.Sprintf("match case %d result", index))
+		if err != nil {
 			return err
 		}
+		prepared.cases = append(prepared.cases, preparedMatchCase{when: when, then: then})
 	}
-	_, err := validate(match.Default, match.Output, "match default")
-	return err
+	fallback, err := validate(match.Default, match.Output, "match default")
+	if err != nil {
+		return err
+	}
+	prepared.fallback = fallback
+	runtime.rememberMatch(match.SymbolID, prepared)
+	return nil
 }
 
 func (runtime *transformRuntime) preflightOutputCalls(object ir.OutputObject) error {
@@ -224,7 +355,8 @@ func preflightCallContinuity(calls []ir.TransformCall, initial, expected typesys
 }
 
 func (runtime *transformRuntime) preflightCalls(calls []ir.TransformCall, path string) error {
-	for _, call := range calls {
+	decoded := make([]*builtinArguments, len(calls))
+	for index, call := range calls {
 		var declaredInput, declaredOutput typesys.Type
 		hasDeclaredTarget := false
 		switch target := call.Target.(type) {
@@ -253,13 +385,19 @@ func (runtime *transformRuntime) preflightCalls(calls []ir.TransformCall, path s
 			cause := fmt.Errorf("unknown transform target %T", call.Target)
 			return &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
 		}
-		if err := preflightCallArguments(call, path); err != nil {
+		arguments, err := preflightCallArguments(call, path)
+		if err != nil {
 			return err
 		}
 		if target, ok := call.Target.(ir.BuiltinTarget); ok {
 			if err := preflightBuiltinCallSignature(target.Name, call, path); err != nil {
 				return err
 			}
+			if err := bindPreparedRegex(target.Name, &arguments); err != nil {
+				return &ExecutionError{Code: "E_TRANSFORM", Message: err.Error(), Path: path, Cause: err}
+			}
+			stored := arguments
+			decoded[index] = &stored
 		}
 		if !validRuntimeType(call.Input) {
 			return &ExecutionError{Code: "E_IR_INVALID", Message: "transform call has an invalid input type", Path: path}
@@ -276,6 +414,7 @@ func (runtime *transformRuntime) preflightCalls(calls []ir.TransformCall, path s
 			}
 		}
 	}
+	runtime.rememberCalls(calls, decoded)
 	return nil
 }
 
@@ -320,35 +459,45 @@ func preflightBuiltinCallSignature(name string, call ir.TransformCall, path stri
 	return nil
 }
 
-func preflightCallArguments(call ir.TransformCall, path string) error {
+func preflightCallArguments(call ir.TransformCall, path string) (builtinArguments, error) {
+	positional := make([]any, len(call.PositionalArguments))
 	for index, raw := range call.PositionalArguments {
-		if _, err := decodeJSON(raw); err != nil {
+		value, err := decodeJSON(raw)
+		if err != nil {
 			cause := fmt.Errorf("invalid positional transform argument %d: %w", index, err)
-			return &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
+			return builtinArguments{}, &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
 		}
+		positional[index] = value
 	}
+	named := make(map[string]any, len(call.NamedArguments))
 	seen := make(map[string]struct{}, len(call.NamedArguments))
 	for _, argument := range call.NamedArguments {
 		if _, exists := seen[argument.Name]; exists {
 			cause := fmt.Errorf("duplicate transform argument %q", argument.Name)
-			return &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
+			return builtinArguments{}, &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
 		}
 		seen[argument.Name] = struct{}{}
-		if _, err := decodeJSON(argument.Value); err != nil {
+		value, err := decodeJSON(argument.Value)
+		if err != nil {
 			cause := fmt.Errorf("invalid transform argument %q: %w", argument.Name, err)
-			return &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
+			return builtinArguments{}, &ExecutionError{Code: "E_TRANSFORM", Message: cause.Error(), Path: path, Cause: cause}
 		}
+		named[argument.Name] = value
 	}
-	return nil
+	return builtinArguments{named: named, positional: positional}, nil
 }
 
 func (runtime *transformRuntime) applyCalls(value any, calls []ir.TransformCall, path string) (any, error) {
 	current := value
-	for _, call := range calls {
+	for index, call := range calls {
 		var err error
 		switch target := call.Target.(type) {
 		case ir.BuiltinTarget:
-			current, err = applyBuiltinRuntime(target.Name, current, call)
+			if arguments, ok := runtime.preparedArguments(calls, index); ok {
+				current, err = applyDecodedBuiltin(target.Name, current, call, arguments)
+			} else {
+				current, err = applyBuiltinRuntime(target.Name, current, call)
+			}
 		case ir.DeclaredTarget:
 			current, err = runtime.applyDeclared(target.SymbolID, current, path)
 		default:
@@ -382,6 +531,14 @@ func (runtime *transformRuntime) applyDeclared(symbolID string, input any, path 
 	case ir.PipelineTransform:
 		return runtime.applyCalls(input, typed.Calls, path)
 	case ir.MatchTransform:
+		if prepared, ok := runtime.preparedMatch(typed.SymbolID); ok {
+			for _, item := range prepared.cases {
+				if equalScalar(input, item.when) {
+					return item.then, nil
+				}
+			}
+			return prepared.fallback, nil
+		}
 		decodeResult := func(raw json.RawMessage) (any, error) {
 			value, err := decodeJSON(raw)
 			if err != nil {
@@ -430,43 +587,53 @@ func (runtime *transformRuntime) applyDeclared(symbolID string, input any, path 
 }
 
 func equalScalar(left, right any) bool {
-	if leftNumber, ok := numberString(left); ok {
-		if rightNumber, ok := numberString(right); ok {
-			return leftNumber == rightNumber
-		}
+	var leftBuf, rightBuf [64]byte
+	leftText, leftOK := appendCanonicalNumber(leftBuf[:0], left)
+	rightText, rightOK := appendCanonicalNumber(rightBuf[:0], right)
+	if leftOK && rightOK {
+		return bytes.Equal(leftText, rightText)
 	}
 	return reflect.DeepEqual(left, right)
 }
 
 func numberString(value any) (string, bool) {
+	var buf [64]byte
+	encoded, ok := appendCanonicalNumber(buf[:0], value)
+	if !ok {
+		return "", false
+	}
+	return string(encoded), true
+}
+
+func appendCanonicalNumber(buf []byte, value any) ([]byte, bool) {
 	switch typed := value.(type) {
 	case json.Number:
-		return typed.String(), true
+		return append(buf, typed...), true
 	case int:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendInt(buf, int64(typed), 10), true
 	case int8:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendInt(buf, int64(typed), 10), true
 	case int16:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendInt(buf, int64(typed), 10), true
 	case int32:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendInt(buf, int64(typed), 10), true
 	case int64:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendInt(buf, typed, 10), true
 	case uint:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendUint(buf, uint64(typed), 10), true
 	case uint8:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendUint(buf, uint64(typed), 10), true
 	case uint16:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendUint(buf, uint64(typed), 10), true
 	case uint32:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendUint(buf, uint64(typed), 10), true
 	case uint64:
-		return fmt.Sprintf("%d", typed), true
+		return strconv.AppendUint(buf, typed, 10), true
 	case float32:
-		return fmt.Sprintf("%g", typed), true
+		return strconv.AppendFloat(buf, float64(typed), 'g', -1, 32), true
 	case float64:
-		return fmt.Sprintf("%g", typed), true
+		return strconv.AppendFloat(buf, typed, 'g', -1, 64), true
 	default:
-		return "", false
+		return nil, false
 	}
 }
