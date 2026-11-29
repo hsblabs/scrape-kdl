@@ -88,6 +88,12 @@ var namedKeys = map[string]input.Key{
 
 // Adapter executes browser-mode extractors against one rod page.
 // A single Adapter must not be used for concurrent extractions.
+//
+// Concurrency responsibilities:
+//   - lease serializes whole extractions (Acquire -> Navigate -> workflow -> reads -> release)
+//     and makes Close wait for an active leased extraction to finish.
+//   - mu guards only the mutable Go struct fields (page and cleanup) so every
+//     page/cleanup access is data-race-free without holding mu across CDP I/O.
 type Adapter struct {
 	mu      sync.Mutex
 	lease   chan struct{}
@@ -156,14 +162,19 @@ func (a *Adapter) Close() error {
 	defer release()
 
 	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.releaseCleanup()
-	if a.owned && a.page != nil {
-		err := a.page.Close()
-		a.page = nil
-		return err
-	}
+	cleanup := a.cleanup
+	a.cleanup = nil
+	page := a.page
+	owned := a.owned
 	a.page = nil
+	a.mu.Unlock()
+
+	if cleanup != nil {
+		cleanup()
+	}
+	if owned && page != nil {
+		return page.Close()
+	}
 	return nil
 }
 
@@ -176,8 +187,6 @@ type pageNavigation interface {
 }
 
 func (a *Adapter) Navigate(ctx context.Context, target string, options scrapekdl.BrowserNavigateOptions) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	page, err := a.contextPage(ctx, options.Timeout)
 	if err != nil {
 		return err
@@ -199,7 +208,7 @@ func (a *Adapter) navigate(page pageNavigation, target string, options scrapekdl
 		if err != nil {
 			return err
 		}
-		a.cleanup = cleanup
+		a.setCleanup(cleanup)
 		if err := setCookies(page, target, options.Session.Cookies); err != nil {
 			a.releaseCleanup()
 			return err
@@ -217,10 +226,19 @@ func (a *Adapter) navigate(page pageNavigation, target string, options scrapekdl
 	return nil
 }
 
+func (a *Adapter) setCleanup(cleanup func()) {
+	a.mu.Lock()
+	a.cleanup = cleanup
+	a.mu.Unlock()
+}
+
 func (a *Adapter) releaseCleanup() {
-	if a.cleanup != nil {
-		a.cleanup()
-		a.cleanup = nil
+	a.mu.Lock()
+	cleanup := a.cleanup
+	a.cleanup = nil
+	a.mu.Unlock()
+	if cleanup != nil {
+		cleanup()
 	}
 }
 
@@ -386,15 +404,65 @@ func (a *Adapter) QueryAll(ctx context.Context, scope scrapekdl.BrowserElement, 
 	return out, nil
 }
 
+const (
+	queryLimitDocumentJS = `(selector, limit) => {
+		if (limit <= 0) return [];
+		if (limit === 1) {
+			const el = document.querySelector(selector);
+			return el ? [el] : [];
+		}
+		const all = document.querySelectorAll(selector);
+		const out = [];
+		const n = Math.min(all.length, limit);
+		for (let i = 0; i < n; i++) out.push(all[i]);
+		return out;
+	}`
+	queryLimitScopeJS = `function (selector, limit) {
+		if (limit <= 0) return [];
+		if (limit === 1) {
+			const el = this.querySelector(selector);
+			return el ? [el] : [];
+		}
+		const all = this.querySelectorAll(selector);
+		const out = [];
+		const n = Math.min(all.length, limit);
+		for (let i = 0; i < n; i++) out.push(all[i]);
+		return out;
+	}`
+)
+
 func (a *Adapter) QueryLimit(ctx context.Context, scope scrapekdl.BrowserElement, selector string, limit int) ([]scrapekdl.BrowserElement, error) {
-	elements, err := a.QueryAll(ctx, scope, selector)
+	if limit < 0 {
+		return a.QueryAll(ctx, scope, selector)
+	}
+	if limit == 0 {
+		return []scrapekdl.BrowserElement{}, nil
+	}
+	page, err := a.contextPage(ctx, 0)
 	if err != nil {
 		return nil, err
 	}
-	if limit >= 0 && len(elements) > limit {
-		return elements[:limit], nil
+	var elements rod.Elements
+	if scope == nil {
+		elements, err = page.ElementsByJS(rod.Eval(queryLimitDocumentJS, selector, limit))
+	} else {
+		el, ok := scope.(*rod.Element)
+		if !ok || el == nil {
+			return nil, fmt.Errorf("query current scope: expected *rod.Element, got %T", scope)
+		}
+		elements, err = el.Context(ctx).ElementsByJS(rod.Eval(queryLimitScopeJS, selector, limit))
 	}
-	return elements, nil
+	if err != nil {
+		return nil, fmt.Errorf("query selector %q: %w", selector, err)
+	}
+	if len(elements) > limit {
+		elements = elements[:limit]
+	}
+	out := make([]scrapekdl.BrowserElement, len(elements))
+	for i, el := range elements {
+		out[i] = el
+	}
+	return out, nil
 }
 
 func (a *Adapter) Text(ctx context.Context, element scrapekdl.BrowserElement) (string, error) {
@@ -437,10 +505,16 @@ func (a *Adapter) Attribute(ctx context.Context, element scrapekdl.BrowserElemen
 }
 
 func (a *Adapter) contextPage(ctx context.Context, timeout time.Duration) (*rod.Page, error) {
-	if a == nil || a.page == nil {
+	if a == nil {
 		return nil, errors.New("rod adapter: page is closed or uninitialized")
 	}
-	return a.page.Context(ctx).Timeout(normalizeTimeout(timeout)), nil
+	a.mu.Lock()
+	page := a.page
+	a.mu.Unlock()
+	if page == nil {
+		return nil, errors.New("rod adapter: page is closed or uninitialized")
+	}
+	return page.Context(ctx).Timeout(normalizeTimeout(timeout)), nil
 }
 
 func (a *Adapter) element(ctx context.Context, selector string, timeout time.Duration) (*rod.Element, error) {

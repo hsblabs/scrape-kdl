@@ -122,6 +122,9 @@ func (p *Page) WaitIdle(time.Duration) error { return nil }
 func (p *Page) Elements(string) (Elements, error) {
 	return Elements{&Element{ctx: p.ctx, text: "stub title"}}, nil
 }
+func (p *Page) ElementsByJS(*EvalOptions) (Elements, error) {
+	return Elements{&Element{ctx: p.ctx, text: "stub title"}}, nil
+}
 
 type Element struct {
 	ctx  context.Context
@@ -141,10 +144,11 @@ func (e *Element) Type(...input.Key) error                 { return nil }
 func (e *Element) Evaluate(*EvalOptions) (*proto.RuntimeRemoteObject, error) {
 	return &proto.RuntimeRemoteObject{}, nil
 }
-func (e *Element) Elements(string) (Elements, error) { return Elements{e}, nil }
-func (e *Element) Text() (string, error)             { return e.text, nil }
-func (e *Element) HTML() (string, error)             { return "", nil }
-func (e *Element) Attribute(string) (*string, error) { return nil, nil }
+func (e *Element) Elements(string) (Elements, error)           { return Elements{e}, nil }
+func (e *Element) ElementsByJS(*EvalOptions) (Elements, error) { return Elements{e}, nil }
+func (e *Element) Text() (string, error)                       { return e.text, nil }
+func (e *Element) HTML() (string, error)                       { return "", nil }
+func (e *Element) Attribute(string) (*string, error)           { return nil, nil }
 
 type Elements []*Element
 

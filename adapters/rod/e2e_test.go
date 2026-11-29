@@ -134,4 +134,13 @@ func TestBrowserExtractionE2E(t *testing.T) {
 	if !errors.As(err, &executionError) || executionError.Code != "E_JAVASCRIPT_EVALUATION" || executionError.Path != "output.failure" {
 		t.Fatalf("JavaScript failure = %v", err)
 	}
+
+	limited, err := adapter.QueryLimit(context.Background(), nil, "li", 1)
+	if err != nil || len(limited) != 1 {
+		t.Fatalf("QueryLimit document limit=1: len=%d err=%v", len(limited), err)
+	}
+	scoped, err := adapter.QueryLimit(context.Background(), limited[0], "span", 1)
+	if err != nil || len(scoped) != 1 {
+		t.Fatalf("QueryLimit scoped limit=1: len=%d err=%v", len(scoped), err)
+	}
 }

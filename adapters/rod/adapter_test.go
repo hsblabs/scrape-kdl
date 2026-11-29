@@ -289,3 +289,32 @@ func TestAcquireSerializesAndReleaseIsIdempotent(t *testing.T) {
 	}
 	releaseAgain()
 }
+
+func TestContextPageAndCloseSynchronizePageField(t *testing.T) {
+	adapter := newAdapter(&rod.Page{}, false, nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			_, _ = adapter.contextPage(context.Background(), 0)
+		}
+	}()
+	if err := adapter.Close(); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if _, err := adapter.contextPage(context.Background(), 0); err == nil {
+		t.Fatal("expected error from contextPage after Close")
+	}
+}
+
+func TestQueryLimitZeroReturnsEmptyWithoutTouchingPage(t *testing.T) {
+	adapter := newAdapter(&rod.Page{}, false, nil)
+	elements, err := adapter.QueryLimit(context.Background(), nil, "li", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(elements) != 0 {
+		t.Fatalf("QueryLimit(0) = %d elements, want 0", len(elements))
+	}
+}
