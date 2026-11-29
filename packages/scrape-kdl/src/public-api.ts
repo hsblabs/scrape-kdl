@@ -3,6 +3,7 @@ import {
   supportedIRVersions as compilerSupportedIRVersions,
   supportedLanguageVersions as compilerSupportedLanguageVersions,
 } from "./compiler.js";
+import { deepFreeze } from "./internal-utils.js";
 import { executeProgram, executeSnapshot, prepareRuntime, type RuntimePlan } from "./runtime.js";
 import type { DiagnosticIR, ExtractorIR, JsonValue } from "./ir.js";
 
@@ -239,10 +240,4 @@ class ProgramSnapshot implements Program {
   async extractSnapshot(html: string, options: ExecutionOptions = {}): Promise<ExtractionResult> {
     return executeSnapshot(this.ir, html, options, this.#plan);
   }
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
-  for (const child of Object.values(value as Record<string, unknown>)) deepFreeze(child);
-  return Object.freeze(value);
 }

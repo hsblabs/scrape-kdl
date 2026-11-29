@@ -1,5 +1,6 @@
 import { ExecutionError } from "./execution-error.js";
-import type { ExtractorIR, FieldIR, JsonValue, OutputObjectIR, TypeRef, WorkflowStepIR } from "./ir.js";
+import type { ExtractorIR, FieldIR, JsonValue, OutputObjectIR, WorkflowStepIR } from "./ir.js";
+import { typeString } from "./typesys.js";
 import {
   applyCalls,
   checkAbort,
@@ -310,11 +311,4 @@ function evaluateOptions(options: BrowserOperationOptions): BrowserEvaluateOptio
 }
 function isTimeout(error: unknown): boolean {
   return error instanceof Error && (error.name === "TimeoutError" || /timed? ?out|timeout/iu.test(error.message));
-}
-function typeString(type: TypeRef): string {
-  return type.kind === "primitive"
-    ? type.name
-    : type.kind === "array"
-      ? `${typeString(type.element)}[]`
-      : `${typeString(type.inner)}?`;
 }

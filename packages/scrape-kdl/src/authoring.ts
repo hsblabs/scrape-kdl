@@ -1,4 +1,5 @@
 import { BUILTIN_CONTRACT } from "./builtin-contract.js";
+import { deepFreeze } from "./internal-utils.js";
 import type { FetchMode, SessionPolicy } from "./public-api.js";
 
 const LANGUAGE_VERSION = "2026-07-15";
@@ -470,14 +471,6 @@ function quoteKDL(value: string): string {
     else output += character;
   }
   return `${output}"`;
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
 }
 
 const CATALOG = deepFreeze(buildCatalog());

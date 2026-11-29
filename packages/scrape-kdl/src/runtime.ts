@@ -1,5 +1,6 @@
 import { attribute, innerHTML, parseHTML, queryAll, textContent, type DocumentNode, type ElementNode } from "./dom.js";
 import { ExecutionError } from "./execution-error.js";
+import { compareCodePoints } from "./internal-utils.js";
 import type {
   ExtractorIR,
   FieldIR,
@@ -16,6 +17,7 @@ import { compilePortableRegex, type PortableRegex } from "./portable-regex.js";
 import { MissingValue } from "./output-semantics.js";
 import { executeOutputObject, type OutputOperations } from "./output-walker.js";
 import type { ExecutionOptions, ExtractionResult, Session, Warning } from "./public-api.js";
+import { typeString } from "./typesys.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
@@ -969,13 +971,6 @@ export function isJSONCompatible(value: unknown): value is JsonValue {
 function scalarEqual(left: JsonScalar, right: JsonValue): boolean {
   return typeof right !== "object" && Object.is(left, right);
 }
-function typeString(type: TypeRef): string {
-  return type.kind === "primitive"
-    ? type.name
-    : type.kind === "array"
-      ? `${typeString(type.element)}[]`
-      : `${typeString(type.inner)}?`;
-}
 function jsonType(value: JsonValue): string {
   return value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
 }
@@ -993,13 +988,4 @@ export function executionMessage(error: unknown): string {
 }
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error ?? "operation canceled");
-}
-function compareCodePoints(left: string, right: string): number {
-  const a = Array.from(left);
-  const b = Array.from(right);
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    const difference = a[index]!.codePointAt(0)! - b[index]!.codePointAt(0)!;
-    if (difference !== 0) return difference;
-  }
-  return a.length - b.length;
 }
