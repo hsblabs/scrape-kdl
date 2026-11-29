@@ -95,20 +95,11 @@ The protected workflow is split into independent checkpoints:
 prepare
   -> authorize-release
        -> publish-core
-            -> publish-core-npm -> publish-playwright-npm
+            -> publish-npm
             -> verify-and-build-rod -> publish-rod
 ```
 
-`publish-core-npm` depends only on the core GitHub Release. The go-rod path
-depends only on the core GitHub Release. The preparation gate runs the full
-browser E2E once; the post-publication adapter gate uses a fresh runner and
-the existing temporary-modfile verification to test the same-commit local
-core. The archive builder uses the same local replace, then publishes the
-adapter archives. The release workflow does not wait for Go Proxy visibility;
-Go Proxy propagation is eventually consistent and is not a publication failure
-boundary. The initial approval job protects GitHub writes; the two npm jobs
-also reference the Environment directly to preserve the npm trusted-publisher
-claim.
+`publish-npm` depends only on the core GitHub Release. It publishes `@hsblabs/scrape-kdl` and `@hsblabs/scrape-kdl-playwright` sequentially in one job using `npm publish --tag <dist_tag>`. Like Go Proxy visibility, npm CDN propagation after a successful OIDC `npm publish` is eventually consistent and is not a publication failure boundary; post-publication checks verify visibility externally. If a version already exists on npm before `npm publish` runs (such as on a rerun), `scripts/publish-npm-release.sh` skips republishing and fails closed unless `dist.integrity` and `dist-tags.<dist_tag>` match the inspected archive. The go-rod path depends only on the core GitHub Release. The preparation gate runs the full browser E2E once; the post-publication adapter gate uses a fresh runner and the existing temporary-modfile verification to test the same-commit local core. The archive builder uses the same local replace, then publishes the adapter archives. The release workflow does not wait for Go Proxy visibility; Go Proxy propagation is eventually consistent and is not a publication failure boundary. The initial approval job protects GitHub writes; `publish-npm` also references the Environment directly to preserve the npm trusted-publisher claim.
 
 ## Release candidate and stable sequence
 

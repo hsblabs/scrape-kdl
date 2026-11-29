@@ -103,8 +103,8 @@ func TestPublicReleaseHasNoObsoletePublicationWorkflows(t *testing.T) {
 		}
 	}
 	content := readFile(t, filepath.Join(root, ".github/workflows/release.yml"))
-	if count := strings.Count(content, "environment: release-publish"); count != 3 {
-		t.Errorf("release-publish Environment count = %d; want 3", count)
+	if count := strings.Count(content, "environment: release-publish"); count != 2 {
+		t.Errorf("release-publish Environment count = %d; want 2", count)
 	}
 	for _, forbidden := range []string{"npx ", "on:\n  push:", "NPM_TOKEN"} {
 		if strings.Contains(content, forbidden) {
@@ -121,8 +121,7 @@ func TestPublicReleaseSeparatesCoreAndAdapterPublication(t *testing.T) {
 		"git merge-base --is-ancestor \"$GITHUB_SHA\" \"origin/$DEFAULT_BRANCH\"",
 		"  authorize-release:\n    needs: prepare\n    environment: release-publish",
 		"  publish-core:\n    needs: [prepare, authorize-release]",
-		"  publish-core-npm:\n    needs: [publish-core, authorize-release]",
-		"  publish-playwright-npm:\n    needs: [publish-core-npm, authorize-release]",
+		"  publish-npm:\n    needs: [publish-core, authorize-release]",
 		"  verify-and-build-rod:\n    needs: [publish-core, authorize-release]",
 		"./scripts/verify-rod.sh",
 		"  publish-rod:\n    needs: [verify-and-build-rod, authorize-release]",
@@ -161,11 +160,14 @@ func TestNpmReleaseWorkflowsPublishLocalArchives(t *testing.T) {
 			path: "scripts/publish-npm-release.sh",
 			required: []string{
 				`npm publish "$archive" --tag "$dist_tag"`,
-				`wait_for_npm_value "$package@$version" version "$version"`,
-				`wait_for_npm_value "$package" "dist-tags.$dist_tag" "$version"`,
 				`published_integrity="$(npm view "$package@$version" dist.integrity)"`,
 			},
-			forbid: []string{`npm publish "$archive" --access public`},
+			forbid: []string{
+				`npm publish "$archive" --access public`,
+				`wait_for_npm_value`,
+				`NPM_WAIT_ATTEMPTS`,
+				`NPM_WAIT_INTERVAL_SECONDS`,
+			},
 		},
 	}
 
