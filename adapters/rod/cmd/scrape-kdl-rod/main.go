@@ -103,7 +103,7 @@ func runContext(ctx context.Context, args []string, streams commandIO) int {
 		return usageFailure(streams, jsonRequested, err)
 	}
 	if command.showHelp {
-		fmt.Fprint(streams.stdout, helpText)
+		fmt.Fprintf(streams.stdout, helpText, defaultUserAgent())
 		return exitSuccess
 	}
 	if command.showVersion {
@@ -154,8 +154,12 @@ type invocationError struct {
 func (err *invocationError) Error() string { return err.err.Error() }
 func (err *invocationError) Unwrap() error { return err.err }
 
+func defaultUserAgent() string {
+	return "scrape-kdl/" + version
+}
+
 func parseInvocation(args []string) (invocation, error) {
-	command := invocation{requestTimeout: 30 * time.Second, userAgent: "scrape-kdl/0.5", headless: true}
+	command := invocation{requestTimeout: 30 * time.Second, userAgent: defaultUserAgent(), headless: true}
 	if hasHelpFlag(args) {
 		command.showHelp = true
 		return command, nil
@@ -226,12 +230,15 @@ func executeInvocation(ctx context.Context, command invocation, stdin io.Reader)
 	if !command.allowPrivateHosts {
 		options.URLPolicy = scrapekdl.PublicInternetURLPolicy()
 	}
-	controlURL, err := launcher.New().Headless(command.headless).Launch()
+	browserLauncher := launcher.New().Headless(command.headless)
+	controlURL, err := browserLauncher.Launch()
 	if err != nil {
 		return nil, diagnostics, fmt.Errorf("launch browser: %w", err)
 	}
 	browser := rod.New().ControlURL(controlURL)
 	if err := browser.Connect(); err != nil {
+		browserLauncher.Kill()
+		browserLauncher.Cleanup()
 		return nil, diagnostics, fmt.Errorf("connect browser: %w", err)
 	}
 	defer func() { _ = browser.Close() }()
@@ -370,7 +377,7 @@ OPTIONS
   --input NAME=VALUE     Typed runtime input; repeatable
   --session-file FILE|-  Session headers and cookies as JSON
   --timeout DURATION     Browser operation timeout (default 30s)
-  --user-agent VALUE     Browser User-Agent (default scrape-kdl/0.5)
+  --user-agent VALUE     Browser User-Agent (default %s)
   -o, --out FILE|-       Result destination
   --json                 Emit one machine-readable document on stdout
   --allow-js             Enable trusted-spec JavaScript
